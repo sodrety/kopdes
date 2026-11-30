@@ -2295,7 +2295,7 @@
         <h2>{{t .Lang "remove_loan"}}</h2>
         <p class="field-help">{{t .Lang "confirm_remove_loan"}}</p>
         <form method="post" action="/api/admin/loans/{{.Loan.ID}}/remove" hx-post="/api/admin/loans/{{.Loan.ID}}/remove" hx-target="#loan-removal-error" hx-swap="innerHTML" hx-confirm="{{t .Lang "confirm_remove_loan"}}">
-          <label>{{t .Lang "loan_removal_reason"}} <textarea name="reason" maxlength="500" required></textarea></label>
+          <label>{{t .Lang "loan_removal_reason"}} <textarea name="removal_reason" maxlength="500" required></textarea></label>
           <button type="submit">{{t .Lang "remove_loan"}}</button>
         </form>
         {{template "form-error" (dict "ID" "loan-removal-error")}}

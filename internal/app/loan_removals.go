@@ -12,7 +12,7 @@ import (
 )
 
 type loanRemovalInput struct {
-	Reason string `json:"reason" form:"reason"`
+	Reason string `json:"reason" form:"removal_reason"`
 }
 
 type loanRemovalEvent struct {
