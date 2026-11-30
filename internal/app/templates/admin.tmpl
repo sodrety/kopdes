@@ -2269,6 +2269,38 @@
         </div>
         {{if .Loan.IsOverdue}}<p class="overdue-label">{{t .Lang "overdue"}}</p>{{end}}
       </section>
+      {{if .Removal}}
+      <section class="panel">
+        <h2>{{t .Lang "loan_removal_audit"}}</h2>
+        <div class="detail-grid">
+          <div><span>{{t .Lang "loan_removed_by"}}</span><strong>{{.Removal.RemovedBy}}</strong></div>
+          <div><span>{{t .Lang "date"}}</span><strong>{{.Removal.RemovedAt}}</strong></div>
+          <div><span>{{t .Lang "loan_removal_reason_label"}}</span><strong>{{.Removal.Reason}}</strong></div>
+        </div>
+        {{if .Removal.Journals}}
+        <h3>{{t .Lang "loan_removal_journal_history"}}</h3>
+        <ul class="compact-list">
+          {{range .Removal.Journals}}
+          <li>
+            {{t $.Lang (printf "loan_removal_journal_action_%s" .Action)}}
+            {{if .SourceJournalID}} · {{t $.Lang "loan_removal_source_journal"}}: {{.SourceJournalID}}{{end}}
+            {{if .ReversalJournalID}} · {{t $.Lang "loan_removal_reversal_journal"}}: {{.ReversalJournalID}}{{end}}
+          </li>
+          {{end}}
+        </ul>
+        {{end}}
+      </section>
+      {{else if .CanRemoveLoan}}
+      <section class="panel form-panel">
+        <h2>{{t .Lang "remove_loan"}}</h2>
+        <p class="field-help">{{t .Lang "confirm_remove_loan"}}</p>
+        <form method="post" action="/api/admin/loans/{{.Loan.ID}}/remove" hx-post="/api/admin/loans/{{.Loan.ID}}/remove" hx-target="#loan-removal-error" hx-swap="innerHTML" hx-confirm="{{t .Lang "confirm_remove_loan"}}">
+          <label>{{t .Lang "loan_removal_reason"}} <textarea name="reason" maxlength="500" required></textarea></label>
+          <button type="submit">{{t .Lang "remove_loan"}}</button>
+        </form>
+        {{template "form-error" (dict "ID" "loan-removal-error")}}
+      </section>
+      {{end}}
       <section class="panel">
         <h2>{{t .Lang "installment_schedule"}}</h2>
         {{if .Installments}}{{template "table-open" .}}<thead><tr><th>#</th><th>{{t $.Lang "due_date"}}</th><th>{{t $.Lang "scheduled_amount"}}</th><th>{{t $.Lang "paid_amount"}}</th><th>{{t $.Lang "unpaid_amount"}}</th></tr></thead><tbody>{{range .Installments}}<tr><td>{{.InstallmentNo}}</td><td>{{.DueDate}}</td><td>{{nominal .ScheduledAmount}}</td><td>{{nominal .PaidAmount}}</td><td>{{nominal (sub .ScheduledAmount .PaidAmount)}}</td></tr>{{end}}</tbody>{{template "table-close" .}}{{else}}{{template "empty-state" (t .Lang "no_installments")}}{{end}}

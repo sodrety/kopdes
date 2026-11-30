@@ -51,7 +51,7 @@ func (s *Server) loanStartDateAudits(loanID string) ([]LoanStartDateAudit, error
 }
 
 func (s *Server) adminLoanDetailPage(c *gin.Context) {
-	loan, err := s.loanByID(c.Param("id"))
+	loan, err := s.loanByIDIncludingRemoved(c.Param("id"))
 	if errors.Is(err, sql.ErrNoRows) {
 		respondError(c, http.StatusNotFound, "NOT_FOUND", "Loan not found")
 		return
@@ -77,16 +77,23 @@ func (s *Server) adminLoanDetailPage(c *gin.Context) {
 	}
 	lang := languageFromRequest(c)
 	eligibleStatus := loan.Status == "active" || loan.Status == "adjustment_due"
+	correctionStatus := eligibleStatus || loan.Status == "paid"
 	repayments, err := s.repaymentsByLoanForMember(loan.ID, loan.MemberID)
 	if err != nil {
 		respondError(c, http.StatusInternalServerError, "INTERNAL_SERVER_ERROR", translate(lang, "error.Internal server error"))
 		return
 	}
 	user, _ := currentUser(c)
+	removal, err := s.loanRemovalForID(loan.ID)
+	if err != nil {
+		respondError(c, http.StatusInternalServerError, "INTERNAL_SERVER_ERROR", translate(lang, "error.Internal server error"))
+		return
+	}
 	renderPage(c, "admin-loan-detail", pageData(c, translate(lang, "loan_detail")+" - KKSUK PD Dharma Jaya", "loans", "loan_detail", loan.ID, gin.H{
 		"Loan": loan, "Installments": installments, "Audits": audits,
 		"CanCorrectStartDate": repaymentCount == 0 && eligibleStatus,
-		"Repayments":          repayments, "CanCorrect": isSuperAdmin(user),
+		"Repayments":          repayments, "CanCorrect": isSuperAdmin(user) && correctionStatus && removal == nil,
+		"CanRemoveLoan": isSuperAdmin(user) && (eligibleStatus || loan.Status == "paid") && removal == nil, "Removal": removal,
 	}))
 }
 

@@ -535,8 +535,15 @@ func (s *Server) reverseFinancialJournalTx(journalID, actorID, reversalDate, rea
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
+	if err := s.reverseFinancialJournalWithinTx(tx, journalID, actorID, reversalDate, reason); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func (s *Server) reverseFinancialJournalWithinTx(tx *sql.Tx, journalID, actorID, reversalDate, reason string) error {
 	var entry FinancialJournalEntryView
-	err = tx.QueryRow(`SELECT id,reference_no,transaction_type,transaction_date,description,category,loan_type,status,recorded_by FROM financial_journal_entries WHERE id=$1`+rowLockClause(s.db), journalID).
+	err := tx.QueryRow(`SELECT id,reference_no,transaction_type,transaction_date,description,category,loan_type,status,recorded_by FROM financial_journal_entries WHERE id=$1`+rowLockClause(s.db), journalID).
 		Scan(&entry.ID, &entry.ReferenceNo, &entry.TransactionType, &entry.Date, &entry.Description, &entry.Category, &entry.LoanType, &entry.Status, &entry.RecordedBy)
 	if err != nil {
 		return err
@@ -645,7 +652,7 @@ func (s *Server) reverseFinancialJournalTx(journalID, actorID, reversalDate, rea
 	if err := recordFinancialTransactionAuditTx(tx, journalID, entry.TransactionType, actorID, "reversed_by", "", newJournalID, ""); err != nil {
 		return err
 	}
-	return tx.Commit()
+	return nil
 }
 
 func isCashBankAccount(accountType, subtype, systemKey string) bool {

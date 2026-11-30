@@ -824,11 +824,23 @@ func (s *Server) disburseLoanRequestByID(requestID string, officer User, req dis
 }
 
 func (s *Server) loanByID(id string) (Loan, error) {
+	return s.loanByIDWithRemovalVisibility(id, false)
+}
+
+func (s *Server) loanByIDIncludingRemoved(id string) (Loan, error) {
+	return s.loanByIDWithRemovalVisibility(id, true)
+}
+
+func (s *Server) loanByIDWithRemovalVisibility(id string, includeRemoved bool) (Loan, error) {
 	var loan Loan
+	where := `id = $1 AND NOT EXISTS (SELECT 1 FROM loan_removals r WHERE r.id=loans.id)`
+	if includeRemoved {
+		where = `id = $1`
+	}
 	err := s.db.QueryRow(
 		`SELECT id, loan_request_id, member_id, loan_type, legacy_terms, source, COALESCE(coa_code,''), approved_amount, (duration_months + (SELECT COUNT(*) FROM loan_suspensions sx WHERE sx.loan_id=loans.id)), monthly_installment, remaining_balance, start_date, admin_fee_policy, monthly_admin_fee, total_admin_fee, total_obligation, next_due_date, final_due_date, status, approved_by, approved_at, created_at, updated_at
 		FROM loans
-		WHERE id = $1`,
+		WHERE `+where,
 		id,
 	).Scan(&loan.ID, &loan.LoanRequestID, &loan.MemberID, &loan.LoanType, &loan.LegacyTerms, &loan.Source, &loan.COACode, &loan.ApprovedAmount, &loan.DurationMonths, &loan.MonthlyInstallment, &loan.RemainingBalance, &loan.StartDate, &loan.AdminFeePolicy, &loan.MonthlyAdminFee, &loan.TotalAdminFee, &loan.TotalObligation, &loan.NextDueDate, &loan.FinalDueDate, &loan.Status, &loan.ApprovedBy, &loan.ApprovedAt, &loan.CreatedAt, &loan.UpdatedAt)
 	loan.IsOverdue = loanOverdue(loan.NextDueDate, loan.RemainingBalance)
@@ -853,10 +865,11 @@ func (s *Server) loansForAdmin(status string) ([]AdminLoan, error) {
 	status = strings.TrimSpace(status)
 	query := `SELECT l.id, l.loan_request_id, l.member_id, l.loan_type, l.legacy_terms, l.source, COALESCE(l.coa_code,''), m.member_no, m.full_name, m.member_type, l.approved_amount, (l.duration_months + (SELECT COUNT(*) FROM loan_suspensions sx WHERE sx.loan_id=l.id)), l.monthly_installment, l.remaining_balance, l.start_date,l.admin_fee_policy,l.monthly_admin_fee,l.total_admin_fee,l.total_obligation,l.next_due_date,l.final_due_date,l.status, l.approved_at, l.created_at, l.updated_at
 		FROM loans l
-		INNER JOIN members m ON m.id = l.member_id`
+		INNER JOIN members m ON m.id = l.member_id
+		WHERE NOT EXISTS (SELECT 1 FROM loan_removals r WHERE r.id=l.id)`
 	args := []any{}
 	if status != "" {
-		query += ` WHERE l.status = $1`
+		query += ` AND l.status = $1`
 		args = append(args, status)
 	}
 	query += ` ORDER BY l.created_at DESC`

@@ -654,6 +654,19 @@ var migrations = []migration{
 	}},
 	{Version: 55, Name: "super_admin_withdrawal_disbursement_override_audit"},
 	{Version: 56, Name: "allow_super_admin_withdrawal_disbursement"},
+	{Version: 57, Name: "add_super_admin_loan_removals", Statements: []string{
+		`CREATE TABLE IF NOT EXISTS loan_removals (
+			id TEXT PRIMARY KEY,
+			member_id TEXT NOT NULL REFERENCES members(id),
+			removed_by TEXT NOT NULL REFERENCES users(id),
+			removed_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+			removal_reason TEXT NOT NULL,
+			source_snapshot TEXT NOT NULL,
+			journal_history TEXT NOT NULL DEFAULT '[]'
+		)`,
+		`CREATE INDEX IF NOT EXISTS idx_loan_removals_member_date ON loan_removals(member_id, removed_at, id)`,
+		`ALTER TABLE loan_removals ENABLE ROW LEVEL SECURITY`,
+	}},
 }
 
 func defaultAccountingMappingSeedStatement() string {
@@ -846,7 +859,7 @@ func applyMigrationOnTx(begin func() (*sql.Tx, error), migration migration, isSQ
 		}
 	}
 	for _, statement := range migration.Statements {
-		if (migration.Version == 36 || migration.Version == 42 || migration.Version == 44 || migration.Version == 50) && isSQLite && strings.Contains(statement, "ENABLE ROW LEVEL SECURITY") {
+		if (migration.Version == 36 || migration.Version == 42 || migration.Version == 44 || migration.Version == 50 || migration.Version == 57) && isSQLite && strings.Contains(statement, "ENABLE ROW LEVEL SECURITY") {
 			continue
 		}
 		if migration.Version == 32 && isSQLite {
@@ -1037,6 +1050,11 @@ func applyMigrationOnTx(begin func() (*sql.Tx, error), migration migration, isSQ
 	}
 	if migration.Version == 56 {
 		if err := allowSuperAdminWithdrawalDisbursementInGuard(tx, isSQLite); err != nil {
+			return err
+		}
+	}
+	if migration.Version == 57 {
+		if err := addLoanRemovalAuditProtection(tx, isSQLite); err != nil {
 			return err
 		}
 	}

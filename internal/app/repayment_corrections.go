@@ -762,6 +762,37 @@ func addLoanRepaymentAuditProtection(tx *sql.Tx, isSQLite bool) error {
 	return err
 }
 
+func addLoanRemovalAuditProtection(tx *sql.Tx, isSQLite bool) error {
+	if isSQLite {
+		for _, statement := range []string{
+			`CREATE TRIGGER loan_removals_actor_guard BEFORE INSERT ON loan_removals WHEN NOT EXISTS (SELECT 1 FROM users WHERE id=NEW.removed_by AND role='super_admin' AND active=TRUE AND historical_identity=FALSE) BEGIN SELECT RAISE(ABORT,'active super admin actor is required'); END`,
+			`CREATE TRIGGER loan_removals_append_only_update BEFORE UPDATE ON loan_removals BEGIN SELECT RAISE(ABORT,'loan removal audit rows are append-only'); END`,
+			`CREATE TRIGGER loan_removals_append_only_delete BEFORE DELETE ON loan_removals BEGIN SELECT RAISE(ABORT,'loan removal audit rows are append-only'); END`,
+		} {
+			if _, err := tx.Exec(statement); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	var qualifiedSchema string
+	if err := tx.QueryRow(`SELECT quote_ident(current_schema())`).Scan(&qualifiedSchema); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`ALTER TABLE loan_removals ENABLE ROW LEVEL SECURITY`); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`CREATE OR REPLACE FUNCTION protect_loan_removal_audit_rows() RETURNS trigger LANGUAGE plpgsql SET search_path=pg_catalog AS $$ BEGIN
+		IF TG_OP IN ('UPDATE','DELETE') THEN RAISE EXCEPTION 'loan removal audit rows are append-only'; END IF;
+		IF NOT EXISTS (SELECT 1 FROM ` + qualifiedSchema + `.users WHERE id=NEW.removed_by AND role='super_admin' AND active=TRUE AND historical_identity=FALSE) THEN RAISE EXCEPTION 'active super admin actor is required'; END IF;
+		RETURN NEW;
+	END $$`); err != nil {
+		return err
+	}
+	_, err := tx.Exec(`CREATE TRIGGER loan_removals_append_only BEFORE INSERT OR UPDATE OR DELETE ON loan_removals FOR EACH ROW EXECUTE FUNCTION protect_loan_removal_audit_rows()`)
+	return err
+}
+
 func allowAddedRepaymentAuditActions(tx *sql.Tx, isSQLite bool) error {
 	if isSQLite {
 		for _, statement := range []string{

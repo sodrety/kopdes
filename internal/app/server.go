@@ -123,6 +123,7 @@ func NewServer(cfg Config, db *sql.DB) http.Handler {
 	admin.GET("/withdrawal-requests/:id/disbursement-form.pdf", server.requirePermission(PermissionLoansManage), server.exportWithdrawalDisbursementApplicationFormPDF)
 	admin.GET("/loans", server.requirePermission(PermissionLoansView), server.adminLoans)
 	admin.GET("/loans/:id", server.requirePermission(PermissionLoansView), server.adminLoanDetail)
+	admin.POST("/loans/:id/remove", server.requirePermission(PermissionLoansManage), server.removeLoanBySuperAdmin)
 	admin.GET("/loans/:id/reports/application.pdf", server.requirePermission(PermissionLoanReportsGenerate), server.exportLoanApplicationFormPDF)
 	admin.GET("/loans/:id/reports/acceptance.pdf", server.requirePermission(PermissionLoanReportsGenerate), server.exportLoanAcceptancePDF)
 	admin.POST("/loans/:id/repayments", server.requirePermission(PermissionRepaymentsRecord), server.recordLoanRepayment)
