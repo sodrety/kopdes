@@ -136,7 +136,7 @@ func createStageNotification(tx *sql.Tx, requestType, requestID, stage, link str
 	if _, err := tx.Exec(`INSERT INTO notification_events (id,event_type,request_type,request_id,payload) VALUES ($1,'approval_stage_ready',$2,$3,$4)`, eventID, requestType, requestID, string(payload)); err != nil {
 		return err
 	}
-	rows, err := tx.Query(`SELECT id FROM users WHERE role='admin' AND active=TRUE AND historical_identity=FALSE`)
+	rows, err := tx.Query(`SELECT u.id FROM officer_appointments oa JOIN members m ON m.id=oa.member_id JOIN users u ON u.member_id=m.id AND u.historical_identity=FALSE WHERE oa.role='admin' AND oa.active=TRUE AND m.status='active' AND u.active=TRUE`)
 	if err != nil {
 		return err
 	}
@@ -169,10 +169,60 @@ func resolveRequestNotifications(tx *sql.Tx, requestType, requestID string) erro
 	return err
 }
 
-func syncOfficerNotifications(tx *sql.Tx, userID, _ string, _ bool) error {
-	// New workflow notices go only to Admin accounts; role changes just resolve previously delivered notices.
+func syncOfficerNotifications(tx *sql.Tx, userID, role string, active bool) error {
 	if _, err := tx.Exec(`UPDATE notifications SET resolved_at=CURRENT_TIMESTAMP WHERE user_id=$1 AND audience='officer' AND resolved_at IS NULL`, userID); err != nil {
 		return err
+	}
+	if !active || role != "admin" {
+		return nil
+	}
+	type pendingRequest struct {
+		RequestType string
+		ID          string
+		Stage       string
+		Link        string
+	}
+	var pending []pendingRequest
+	for _, source := range []struct {
+		RequestType string
+		Table       string
+		Link        string
+	}{
+		{RequestType: "loan", Table: "loan_requests", Link: "/admin/loan-requests"},
+		{RequestType: "withdrawal", Table: "withdrawal_requests", Link: "/admin/withdrawal-requests"},
+		{RequestType: "member_deactivation", Table: "member_deactivation_requests", Link: "/admin/withdrawal-requests"},
+	} {
+		rows, err := tx.Query(`SELECT id,current_approval_stage FROM ` + source.Table + ` WHERE status='pending' AND current_approval_stage IS NOT NULL ORDER BY created_at,id`)
+		if err != nil {
+			return err
+		}
+		for rows.Next() {
+			var request pendingRequest
+			request.RequestType = source.RequestType
+			request.Link = source.Link
+			if err := rows.Scan(&request.ID, &request.Stage); err != nil {
+				_ = rows.Close()
+				return err
+			}
+			pending = append(pending, request)
+		}
+		if err := rows.Err(); err != nil {
+			_ = rows.Close()
+			return err
+		}
+		if err := rows.Close(); err != nil {
+			return err
+		}
+	}
+	for _, request := range pending {
+		payload, _ := json.Marshal(map[string]string{"stage": request.Stage})
+		eventID := newID()
+		if _, err := tx.Exec(`INSERT INTO notification_events (id,event_type,request_type,request_id,payload) VALUES ($1,'approval_stage_ready',$2,$3,$4)`, eventID, request.RequestType, request.ID, string(payload)); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`INSERT INTO notifications (id,event_id,user_id,title_key,body_key,link,audience) VALUES ($1,$2,$3,'notification_approval_title','notification_approval_body',$4,'officer')`, newID(), eventID, userID, request.Link); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -249,7 +299,7 @@ func createLoanDisbursementReadyNotification(tx *sql.Tx, requestID string) error
 	if _, err := tx.Exec(`INSERT INTO notification_events (id,event_type,request_type,request_id,payload) VALUES ($1,'loan_disbursement_ready','loan',$2,'{}')`, eventID, requestID); err != nil {
 		return err
 	}
-	rows, err := tx.Query(`SELECT id FROM users WHERE role='admin' AND active=TRUE AND historical_identity=FALSE`)
+	rows, err := tx.Query(`SELECT u.id FROM officer_appointments oa JOIN members m ON m.id=oa.member_id JOIN users u ON u.member_id=m.id AND u.historical_identity=FALSE WHERE oa.role='admin' AND oa.active=TRUE AND m.status='active' AND u.active=TRUE`)
 	if err != nil {
 		return err
 	}
@@ -282,7 +332,7 @@ func createWithdrawalDisbursementReadyNotification(tx *sql.Tx, requestID string)
 	if _, err := tx.Exec(`INSERT INTO notification_events (id,event_type,request_type,request_id,payload) VALUES ($1,'withdrawal_disbursement_ready','withdrawal',$2,'{}')`, eventID, requestID); err != nil {
 		return err
 	}
-	rows, err := tx.Query(`SELECT id FROM users WHERE role='admin' AND active=TRUE AND historical_identity=FALSE`)
+	rows, err := tx.Query(`SELECT u.id FROM officer_appointments oa JOIN members m ON m.id=oa.member_id JOIN users u ON u.member_id=m.id AND u.historical_identity=FALSE WHERE oa.role='admin' AND oa.active=TRUE AND m.status='active' AND u.active=TRUE`)
 	if err != nil {
 		return err
 	}

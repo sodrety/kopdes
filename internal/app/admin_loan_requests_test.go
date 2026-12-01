@@ -116,6 +116,10 @@ func TestAdminLoanBulkPreviewCommitIsAtomicAndIdempotent(t *testing.T) {
 	managerToken := fixture.login(t, "admin@coop.test", "password")
 	superToken := establishSuperAdmin(t, fixture)
 	_, adminToken := provisionAdminOfficer(t, fixture, superToken, managerToken)
+	var adminUserID string
+	if err := fixture.db.QueryRow(`SELECT id FROM users WHERE email='tagihan-admin@coop.test'`).Scan(&adminUserID); err != nil {
+		t.Fatalf("read Admin user ID: %v", err)
+	}
 	first := fixture.createMember(t, managerToken, `{"member_no":"BULK-0001","full_name":"Bulk One","join_date":"2026-01-01","status":"active","bank_name":"Bank Test","bank_account":"111"}`)
 	second := fixture.createMember(t, managerToken, `{"member_no":"BULK-0002","full_name":"Bulk Two","join_date":"2026-01-01","status":"active","bank_name":"Bank Test","bank_account":"222"}`)
 	fixture.recordSaving(t, managerToken, first.ID, "deposit", 200000, "BULK-SAVING-1", "Loan capacity")
@@ -153,12 +157,12 @@ func TestAdminLoanBulkPreviewCommitIsAtomicAndIdempotent(t *testing.T) {
 	if created != 2 {
 		t.Fatalf("expected two committed requests, got %d", created)
 	}
-	var batchNotifications int
-	if err := fixture.db.QueryRow(`SELECT COUNT(*) FROM notifications n JOIN notification_events e ON e.id=n.event_id WHERE e.event_type='approval_batch_ready' AND e.request_type='loan_batch' AND e.request_id=$1`, payload.ID).Scan(&batchNotifications); err != nil {
+	var batchNotifications, adminBatchNotifications int
+	if err := fixture.db.QueryRow(`SELECT COUNT(*),COUNT(CASE WHEN n.user_id=$2 THEN 1 END) FROM notifications n JOIN notification_events e ON e.id=n.event_id WHERE e.event_type='approval_batch_ready' AND e.request_type='loan_batch' AND e.request_id=$1`, payload.ID, adminUserID).Scan(&batchNotifications, &adminBatchNotifications); err != nil {
 		t.Fatal(err)
 	}
-	if batchNotifications == 0 {
-		t.Fatal("expected one batch summary notification for active Manager/Admin approvers")
+	if batchNotifications != 1 || adminBatchNotifications != 1 {
+		t.Fatalf("expected the Admin account to be the only batch summary recipient, got total=%d admin=%d", batchNotifications, adminBatchNotifications)
 	}
 	if response := commitBody(); response.Code != http.StatusNoContent {
 		t.Fatalf("idempotent bulk commit status=%d body=%s", response.Code, response.Body.String())

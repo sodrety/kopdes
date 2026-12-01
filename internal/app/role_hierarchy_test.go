@@ -424,6 +424,12 @@ func TestOfficerPermissionsForcedPasswordChangeAndImmediateSessionInvalidation(t
 func TestApprovalNotificationsMoveToNextRoleAndFinishWithMember(t *testing.T) {
 	fixture := newTestFixture(t)
 	managerToken := fixture.login(t, "admin@coop.test", "password")
+	superToken := establishSuperAdmin(t, fixture)
+	_, _ = provisionAdminOfficer(t, fixture, superToken, managerToken)
+	var adminID string
+	if err := fixture.db.QueryRow(`SELECT id FROM users WHERE email='tagihan-admin@coop.test'`).Scan(&adminID); err != nil {
+		t.Fatalf("read Admin user ID: %v", err)
+	}
 	member := fixture.createMember(t, managerToken, `{"member_no":"HIER-003","full_name":"Notified Member","join_date":"2026-07-01","status":"active"}`)
 	if _, err := fixture.db.Exec(`UPDATE users SET member_id=$1 WHERE id='member-user-id'`, member.ID); err != nil {
 		t.Fatalf("link member user: %v", err)
@@ -435,12 +441,14 @@ func TestApprovalNotificationsMoveToNextRoleAndFinishWithMember(t *testing.T) {
 		t.Fatalf("read manager id: %v", err)
 	}
 
+	assertActiveNotificationCount(t, fixture, adminID, 1)
 	assertActiveNotificationCount(t, fixture, "ketua-ii-user-id", 0)
 	managerBody := `{"approved_amount":500000,"duration_months":5,"start_date":"` + time.Now().In(time.FixedZone("Asia/Jakarta", 7*60*60)).Format("2006-01-02") + `"}`
 	if response := hierarchyRequest(fixture, http.MethodPost, "/api/admin/loan-requests/"+requestID+"/approve", managerToken, managerBody); response.Code != http.StatusOK {
 		t.Fatalf("manager approval: %d: %s", response.Code, response.Body.String())
 	}
-	assertActiveNotificationCount(t, fixture, "ketua-ii-user-id", 1)
+	assertActiveNotificationCount(t, fixture, adminID, 1)
+	assertActiveNotificationCount(t, fixture, "ketua-ii-user-id", 0)
 	assertActiveNotificationCount(t, fixture, managerID, 0)
 
 	stages := []string{
@@ -452,6 +460,8 @@ func TestApprovalNotificationsMoveToNextRoleAndFinishWithMember(t *testing.T) {
 			t.Fatalf("advance approval: %d: %s", response.Code, response.Body.String())
 		}
 	}
+	assertActiveNotificationCount(t, fixture, adminID, 1)
+	assertActiveNotificationCount(t, fixture, "ketua-ii-user-id", 0)
 	assertActiveNotificationCount(t, fixture, "member-user-id", 1)
 	var events int
 	if err := fixture.db.QueryRow(`SELECT COUNT(*) FROM notification_events WHERE request_type='loan' AND request_id=$1`, requestID).Scan(&events); err != nil {
@@ -465,6 +475,7 @@ func TestApprovalNotificationsMoveToNextRoleAndFinishWithMember(t *testing.T) {
 func TestAssigningKetuaIIBackfillsLoanApprovalNotification(t *testing.T) {
 	fixture := newTestFixture(t)
 	managerToken := fixture.login(t, "admin@coop.test", "password")
+	superToken := establishSuperAdmin(t, fixture)
 	ketuaUtamaToken := fixture.login(t, "ketua-utama@coop.test", "password")
 
 	if _, err := fixture.db.Exec(`UPDATE officer_appointments SET active=FALSE WHERE id='ketua-ii-user-id'`); err != nil {
@@ -479,6 +490,12 @@ func TestAssigningKetuaIIBackfillsLoanApprovalNotification(t *testing.T) {
 	if response := hierarchyRequest(fixture, http.MethodPost, "/api/admin/loan-requests/"+requestID+"/approve", managerToken, managerBody); response.Code != http.StatusOK {
 		t.Fatalf("manager approval without Ketua II: %d: %s", response.Code, response.Body.String())
 	}
+	_, _ = provisionAdminOfficer(t, fixture, superToken, managerToken)
+	var adminID string
+	if err := fixture.db.QueryRow(`SELECT id FROM users WHERE email='tagihan-admin@coop.test'`).Scan(&adminID); err != nil {
+		t.Fatalf("read Admin user ID: %v", err)
+	}
+	assertActiveNotificationCount(t, fixture, adminID, 1)
 
 	lateOfficer := fixture.createMember(t, managerToken, `{"member_no":"HIER-LATE-OFFICER","full_name":"Late Ketua II","join_date":"2026-07-01","status":"active","email":"late-ketua-ii@coop.test","password":"late-password"}`)
 	response := hierarchyRequest(fixture, http.MethodPost, "/api/admin/officers", ketuaUtamaToken, `{"member_id":"`+lateOfficer.ID+`","role":"ketua_ii"}`)
@@ -518,9 +535,10 @@ func TestAssigningKetuaIIBackfillsLoanApprovalNotification(t *testing.T) {
 	if err := json.Unmarshal(response.Body.Bytes(), &payload); err != nil {
 		t.Fatalf("decode late Ketua II notifications: %v", err)
 	}
-	if len(payload.Notifications) != 1 || payload.Notifications[0].EventType != "approval_stage_ready" || payload.Notifications[0].Link != "/admin/loan-requests" {
+	if len(payload.Notifications) != 0 {
 		t.Fatalf("unexpected late Ketua II notifications: %+v", payload.Notifications)
 	}
+	assertActiveNotificationCount(t, fixture, adminID, 1)
 }
 
 func TestManagerChangedLoanTermsNotifyMember(t *testing.T) {
