@@ -72,6 +72,8 @@ type approveLoanInput struct {
 	DurationMonths         int    `json:"duration_months" form:"duration_months"`
 	SettleOutstandingLoans bool   `json:"settle_outstanding_loans" form:"settle_outstanding_loans"`
 	Note                   string `json:"note" form:"note"`
+	Reviewed               bool   `json:"reviewed" form:"reviewed"`
+	ReviewReason           string `json:"review_reason" form:"review_reason"`
 }
 
 type LoanApprovalResult struct {
@@ -135,6 +137,16 @@ func (s *Server) approveLoanRequest(c *gin.Context) {
 	if err := c.ShouldBind(&req); err != nil {
 		respondError(c, http.StatusBadRequest, "VALIDATION_ERROR", translate(lang, "error_invalid_approval"))
 		return
+	}
+	if req.Reviewed {
+		if approvalStageForOfficer(user.Role) == approvalStageKetuaUtama {
+			respondError(c, http.StatusForbidden, "FORBIDDEN", translate(lang, "error_review_action_not_allowed"))
+			return
+		}
+		if strings.TrimSpace(req.ReviewReason) == "" {
+			respondError(c, http.StatusBadRequest, "VALIDATION_ERROR", translate(lang, "error_loan_review_reason_required"))
+			return
+		}
 	}
 	result, err := s.approveLoanRequestByID(c.Param("id"), user, req)
 	if errors.Is(err, errInvalidLoanApproval) || errors.Is(err, errInvalidLoanApprovalCalculated) {
@@ -514,7 +526,11 @@ func (s *Server) approveLoanRequestByID(requestID string, officer User, req appr
 	if request.ProposedApprovedAmount <= 0 || request.ProposedDurationMonths <= 0 || request.ProposedStartDate == "" || request.ProposedAdminFeePolicy == "" || request.ProposedTotalObligation <= 0 {
 		return LoanApprovalResult{}, errInvalidLoanApproval
 	}
-	if err := insertApprovalDecision(tx, "loan_request_approvals", requestID, officer, "approved", req.Note, ""); err != nil {
+	reviewReason := ""
+	if req.Reviewed {
+		reviewReason = strings.TrimSpace(req.ReviewReason)
+	}
+	if err := insertApprovalDecision(tx, "loan_request_approvals", requestID, officer, "approved", req.Note, reviewReason); err != nil {
 		return LoanApprovalResult{}, err
 	}
 	if err := resolveRequestNotifications(tx, "loan", requestID); err != nil {

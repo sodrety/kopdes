@@ -2687,8 +2687,12 @@
                         <p>{{t $.Lang "locked_terms"}}: Rp {{nominal .ProposedApprovedAmount}} · {{.ProposedDurationMonths}} {{t $.Lang "months"}} · {{t $.Lang "monthly_admin_fee"}} Rp {{nominal .ProposedMonthlyAdminFee}} · {{t $.Lang "total_admin_fee"}} Rp {{nominal .ProposedTotalAdminFee}} · {{t $.Lang "total_obligation"}} Rp {{nominal .ProposedTotalObligation}}</p>
                         {{end}}
                         <label class="loan-review-note">{{t $.Lang "approval_note_optional"}} <input name="note" aria-label="{{t $.Lang "approval_note_optional"}}"></label>
+                        {{if ne .CurrentApprovalStage "ketua_utama"}}
+                        <label class="loan-review-note">{{t $.Lang "loan_review_reason"}} <textarea name="review_reason" rows="2" maxlength="1000"></textarea></label>
+                        {{end}}
                         <div class="table-actions">
                           <button type="submit">{{t $.Lang "approve"}}</button>
+                          {{if ne .CurrentApprovalStage "ketua_utama"}}<button class="button-secondary" type="submit" name="reviewed" value="true">{{t $.Lang "mark_reviewed"}}</button>{{end}}
                         </div>
                       </form>
                       <form class="inline-rejection-form review-action" method="post" action="/api/admin/loan-requests/{{.ID}}/reject" hx-post="/api/admin/loan-requests/{{.ID}}/reject" hx-target="#loan-review-error" hx-swap="innerHTML">
@@ -2707,7 +2711,22 @@
                     </form>
                     {{end}}
                     {{end}}
-                    {{if .ApprovalHistory}}<section class="review-approval-history"><h3>{{t $.Lang "approval_history"}}</h3><ol>{{range .ApprovalHistory}}<li>{{t $.Lang (printf "role_%s" .OfficerRole)}} — {{t $.Lang (printf "status_%s" .Decision)}} — {{.OfficerName}} — {{.CreatedAt}}{{if .Note}} · {{.Note}}{{end}}{{if .Reason}} · {{.Reason}}{{end}}</li>{{end}}</ol></section>{{end}}
+                    {{if .ApprovalHistory}}
+                    <section class="review-approval-history">
+                      <h3>{{t $.Lang "approval_history"}}</h3>
+                      <ol>
+                        {{range .ApprovalHistory}}
+                        <li>
+                          {{t $.Lang (printf "role_%s" .OfficerRole)}} —
+                          {{if and (eq .Decision "approved") .Reason}}{{t $.Lang "status_reviewed"}}{{else}}{{t $.Lang (printf "status_%s" .Decision)}}{{end}} —
+                          {{.OfficerName}} — {{.CreatedAt}}
+                          {{if .Note}} · {{.Note}}{{end}}
+                          {{if .Reason}} · {{if eq .Decision "approved"}}{{t $.Lang "loan_review_reason"}}: {{end}}{{.Reason}}{{end}}
+                        </li>
+                        {{end}}
+                      </ol>
+                    </section>
+                    {{end}}
                   </div>
                 </div>
               </td>
