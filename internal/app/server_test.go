@@ -206,8 +206,8 @@ func TestMigrateTracksAppliedVersionsAndIsRepeatable(t *testing.T) {
 	if err := db.QueryRow(`SELECT COUNT(*) FROM schema_migrations`).Scan(&migrationCount); err != nil {
 		t.Fatalf("count migrations: %v", err)
 	}
-	if migrationCount != 57 {
-		t.Fatalf("expected fifty-seven tracked migrations, got %d", migrationCount)
+	if migrationCount != 58 {
+		t.Fatalf("expected fifty-eight tracked migrations, got %d", migrationCount)
 	}
 
 	var pelunasanMigrationName string
