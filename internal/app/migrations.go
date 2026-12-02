@@ -667,6 +667,15 @@ var migrations = []migration{
 		`CREATE INDEX IF NOT EXISTS idx_loan_removals_member_date ON loan_removals(member_id, removed_at, id)`,
 		`ALTER TABLE loan_removals ENABLE ROW LEVEL SECURITY`,
 	}},
+	{Version: 58, Name: "switch_member_deactivation_approval_order", Statements: []string{
+		`UPDATE member_deactivation_requests
+			SET current_approval_stage='ketua_ii',updated_at=CURRENT_TIMESTAMP
+			WHERE status='pending' AND current_approval_stage='ketua_i'
+			AND NOT EXISTS (
+				SELECT 1 FROM member_deactivation_approvals
+				WHERE request_id=member_deactivation_requests.id AND stage IN ('ketua_i','ketua_ii')
+			)`,
+	}},
 }
 
 func defaultAccountingMappingSeedStatement() string {

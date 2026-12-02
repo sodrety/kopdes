@@ -41,10 +41,10 @@ func approvalStageForOfficer(role string) string {
 func nextApprovalStage(stage string) string {
 	switch stage {
 	case approvalStageManager:
-		return approvalStageKetuaI
-	case approvalStageKetuaI:
 		return approvalStageKetuaII
 	case approvalStageKetuaII:
+		return approvalStageKetuaI
+	case approvalStageKetuaI:
 		return approvalStageKetuaUtama
 	default:
 		return ""

@@ -424,6 +424,15 @@ func (s *Server) approveMemberDeactivationRequestByID(requestID string, actor Us
 		return MemberDeactivationRequest{}, err
 	}
 	next := nextApprovalStage(stage)
+	if stage == approvalStageKetuaII {
+		var ketuaIAlreadyApproved bool
+		if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM member_deactivation_approvals WHERE request_id=$1 AND stage=$2 AND decision='approved')`, requestID, approvalStageKetuaI).Scan(&ketuaIAlreadyApproved); err != nil {
+			return MemberDeactivationRequest{}, err
+		}
+		if ketuaIAlreadyApproved {
+			next = approvalStageKetuaUtama
+		}
+	}
 	if next != "" {
 		if _, err := tx.Exec(`UPDATE member_deactivation_requests SET current_approval_stage=$1,payout_source=$2,updated_at=CURRENT_TIMESTAMP WHERE id=$3 AND status='pending' AND current_approval_stage=$4`, next, request.PayoutSource, requestID, stage); err != nil {
 			return MemberDeactivationRequest{}, err
