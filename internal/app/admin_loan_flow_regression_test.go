@@ -82,6 +82,40 @@ func TestAdminLoanApprovalAndDisbursementUseKetuaUtamaThreshold(t *testing.T) {
 	}
 }
 
+func TestManagerApprovalWithChangedTermsAndPelunasanCreatesMemberNotification(t *testing.T) {
+	f := newTestFixture(t)
+	managerToken := f.login(t, "admin@coop.test", "password")
+	member := f.createMember(t, managerToken, `{"member_no":"CHANGED-TERMS-PELUNASAN","full_name":"Changed Terms Borrower","join_date":"2026-01-01","status":"active","email":"changed-terms-pelunasan@coop.test","password":"member-password"}`)
+	memberToken := f.login(t, "changed-terms-pelunasan@coop.test", "member-password")
+
+	previousRequestID := f.createLoanRequest(t, memberToken, 1_000_000, 12)
+	previousLoan := f.approveLoanRequest(t, managerToken, previousRequestID, 1_000_000, 12)
+	requestID := f.createLoanRequest(t, memberToken, 5_000_000, 12)
+
+	approval := adminLoanJSONRequest(f, http.MethodPost, "/api/admin/loan-requests/"+requestID+"/approve", managerToken, `{"approved_amount":4000000,"duration_months":12,"settle_outstanding_loans":true}`)
+	if approval.Code != http.StatusOK {
+		t.Fatalf("approve changed regular loan with pelunasan: %d %s", approval.Code, approval.Body.String())
+	}
+
+	var status, stage string
+	var proposedAmount, payoffAmount int64
+	var settle bool
+	if err := f.db.QueryRow(`SELECT status,current_approval_stage,proposed_approved_amount,settle_outstanding_loans,loan_payoff_amount FROM loan_requests WHERE id=$1`, requestID).Scan(&status, &stage, &proposedAmount, &settle, &payoffAmount); err != nil {
+		t.Fatal(err)
+	}
+	if status != "pending" || stage != "ketua_ii" || proposedAmount != 4_000_000 || !settle || payoffAmount != previousLoan.RemainingBalance {
+		t.Fatalf("unexpected changed-term approval state: status=%q stage=%q amount=%d settle=%t payoff=%d", status, stage, proposedAmount, settle, payoffAmount)
+	}
+
+	var notificationCount int
+	if err := f.db.QueryRow(`SELECT COUNT(*) FROM notifications n JOIN users u ON u.id=n.user_id WHERE u.member_id=$1 AND n.event_id IN (SELECT id FROM notification_events WHERE request_id=$2 AND event_type='loan_terms_changed') AND n.title_key='notification_loan_terms_changed_title'`, member.ID, requestID).Scan(&notificationCount); err != nil {
+		t.Fatal(err)
+	}
+	if notificationCount != 1 {
+		t.Fatalf("expected one member loan-terms notification, got %d", notificationCount)
+	}
+}
+
 func TestRegularLoanPelunasanAdjustsApplicationFormAndKeepsPrincipalFull(t *testing.T) {
 	f := newTestFixture(t)
 	managerToken := f.login(t, "admin@coop.test", "password")

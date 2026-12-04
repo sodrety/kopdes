@@ -370,15 +370,26 @@ func createMemberLoanTermsChangedNotification(tx *sql.Tx, requestID, memberID st
 	if err != nil {
 		return err
 	}
-	defer rows.Close()
+	var userIDs []string
 	for rows.Next() {
 		var userID string
 		if err := rows.Scan(&userID); err != nil {
+			_ = rows.Close()
 			return err
 		}
+		userIDs = append(userIDs, userID)
+	}
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		return err
+	}
+	if err := rows.Close(); err != nil {
+		return err
+	}
+	for _, userID := range userIDs {
 		if _, err := tx.Exec(`INSERT INTO notifications (id,event_id,user_id,title_key,body_key,link,audience) VALUES ($1,$2,$3,'notification_loan_terms_changed_title','notification_loan_terms_changed_body','/member/loan-requests','member')`, newID(), eventID, userID); err != nil {
 			return err
 		}
 	}
-	return rows.Err()
+	return nil
 }
