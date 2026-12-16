@@ -721,16 +721,19 @@
         </form>{{end}}
       </section>
       {{if eq .View "journal"}}
-      {{if .CanRecord}}
+      {{if or .CanRecord .JournalDraftID .CorrectionID}}
       <section class="panel form-panel">
-        <h2>{{if .JournalDraftID}}{{t .Lang "edit_draft"}}{{else}}{{t .Lang "record_general_journal"}}{{end}}</h2>
+        <h2>{{if .CorrectionID}}{{t .Lang "journal_edit"}} · {{.JournalEditDraft.ReferenceNo}}{{else if .JournalDraftID}}{{t .Lang "edit_draft"}}{{else}}{{t .Lang "record_general_journal"}}{{end}}</h2>
         <p class="field-help">{{t .Lang "general_journal_form_help"}}</p>
-        <form method="post" action="{{if .JournalDraftID}}/api/admin/journals/drafts/{{.JournalDraftID}}{{else}}/api/admin/journals{{end}}" hx-post="{{if .JournalDraftID}}/api/admin/journals/drafts/{{.JournalDraftID}}{{else}}/api/admin/journals{{end}}" hx-target="#general-journal-error" hx-swap="innerHTML">
+        <form method="post" action="{{if .CorrectionID}}/api/admin/journals/{{.CorrectionID}}/edit{{else if .JournalDraftID}}/api/admin/journals/drafts/{{.JournalDraftID}}{{else}}/api/admin/journals{{end}}" hx-post="{{if .CorrectionID}}/api/admin/journals/{{.CorrectionID}}/edit{{else if .JournalDraftID}}/api/admin/journals/drafts/{{.JournalDraftID}}{{else}}/api/admin/journals{{end}}" hx-target="#general-journal-error" hx-swap="innerHTML">
+          {{if .CorrectionID}}<p>{{t .Lang "journal_edit_help"}}</p>
+          <label>{{t .Lang "correction_reason"}} <input name="reason" maxlength="500" required></label>{{end}}
+          {{if or .CorrectionID .JournalDraftID}}<input type="hidden" name="category_id" value="{{.JournalEditDraft.CategoryID}}">{{end}}
           <div class="form-grid form-grid-two">
-            <label>{{t .Lang "date"}} <input name="transaction_date" type="date" value="{{if .JournalDraftID}}{{.JournalEditDraft.TransactionDate}}{{else}}{{.DefaultDate}}{{end}}" required></label>
-            <label>{{t .Lang "reference_number"}} <input name="reference_no" maxlength="100" value="{{if .JournalDraftID}}{{.JournalEditDraft.ReferenceNo}}{{end}}"></label>
-            <label>{{t .Lang "description"}} <input name="description" maxlength="200" value="{{if .JournalDraftID}}{{.JournalEditDraft.Description}}{{end}}" required></label>
-            <label>{{t .Lang "note"}} <input name="note" maxlength="500" value="{{if .JournalDraftID}}{{.JournalEditDraft.Note}}{{end}}"></label>
+            <label>{{t .Lang "date"}} <input name="transaction_date" type="date" value="{{if or .JournalDraftID .CorrectionID}}{{.JournalEditDraft.TransactionDate}}{{else}}{{.DefaultDate}}{{end}}" required></label>
+            <label>{{t .Lang "reference_number"}} <input name="reference_no" maxlength="100" value="{{if or .JournalDraftID .CorrectionID}}{{.JournalEditDraft.ReferenceNo}}{{end}}"></label>
+            <label>{{t .Lang "description"}} <input name="description" maxlength="200" value="{{if or .JournalDraftID .CorrectionID}}{{.JournalEditDraft.Description}}{{end}}" required></label>
+            <label>{{t .Lang "note"}} <input name="note" maxlength="500" value="{{if or .JournalDraftID .CorrectionID}}{{.JournalEditDraft.Note}}{{end}}"></label>
           </div>
           <div class="table-scroll"><table class="data-table">
             <thead><tr><th>{{t .Lang "coa_account"}}</th><th>{{t .Lang "debit"}}</th><th>{{t .Lang "credit"}}</th><th>{{t .Lang "action"}}</th></tr></thead>
@@ -754,6 +757,26 @@
         {{template "form-error" (dict "ID" "general-journal-error")}}
       </section>
       {{end}}
+      {{if .CorrectionRequests}}
+      <section class="panel">
+        <h2>{{t .Lang "journal_pending"}}</h2>
+        {{range .CorrectionRequests}}
+        <article>
+          <strong>{{if eq .Action "edit"}}{{t $.Lang "journal_edit"}}{{else}}{{t $.Lang "journal_delete"}}{{end}} · <a href="/admin/journals/{{.Original}}/print">{{.Reference}}</a></strong>
+          <p>{{.Requester}} · {{.Reason}}</p>
+          {{if eq .Action "edit"}}
+          <p>{{.Proposed.RecordDate}} · {{.Proposed.ReferenceNo}} · {{.Proposed.Description}} · {{.Proposed.Note}}</p>
+          {{range .Proposed.Lines}}<div>{{.COACode}} · {{if .Debit}}{{t $.Lang "debit"}} Rp {{nominal .Debit}}{{else}}{{t $.Lang "credit"}} Rp {{nominal .Credit}}{{end}}</div>{{end}}
+          {{end}}
+          <div class="button-row">
+          {{if $.CanApprove}}<form method="post" action="/api/admin/journals/corrections/{{.ID}}/approve" hx-post="/api/admin/journals/corrections/{{.ID}}/approve" hx-target="#correction-error"><button type="submit">{{t $.Lang "approve"}}</button></form>{{end}}
+          {{if $.CanCorrect}}<form method="post" action="/api/admin/journals/corrections/{{.ID}}/cancel" hx-post="/api/admin/journals/corrections/{{.ID}}/cancel" hx-target="#correction-error"><button class="button-secondary" type="submit">{{t $.Lang "cancel"}}</button></form>{{end}}
+          </div>
+        </article>
+        {{end}}
+        {{template "form-error" (dict "ID" "correction-error")}}
+      </section>
+      {{end}}
       {{if .JournalDrafts}}
       <section class="panel">
         <h2>{{t .Lang "entries_awaiting_approval"}}</h2>
@@ -761,7 +784,7 @@
         <thead><tr><th>{{t $.Lang "date"}}</th><th>{{t $.Lang "reference"}}</th><th>{{t $.Lang "description"}}</th><th>{{t $.Lang "submitted_by"}}</th><th>{{t $.Lang "status"}}</th><th>{{t $.Lang "action"}}</th></tr></thead>
         <tbody>{{range .JournalDrafts}}<tr>
           <td>{{.TransactionDate}}</td><td>{{if .ReferenceNo}}{{.ReferenceNo}}{{else}}—{{end}}</td><td>{{.Description}}</td><td>{{.RecordedBy}}</td><td>{{t $.Lang "pending_approval"}}</td>
-          <td>{{if $.CanRecord}}<a class="button-link button-link-secondary" href="/admin/journals?view=journal&amp;draft={{.ID}}">{{t $.Lang "edit_draft"}}</a>{{end}}{{if $.CanApprove}}<form method="post" action="/api/admin/journals/drafts/{{.ID}}/approve" hx-post="/api/admin/journals/drafts/{{.ID}}/approve" hx-target="#journal-approval-error" hx-swap="innerHTML"><button type="submit">{{t $.Lang "approve"}}</button></form>{{end}}</td>
+          <td>{{if $.CanCorrect}}<form method="post" action="/api/admin/journals/drafts/{{.ID}}/cancel" hx-post="/api/admin/journals/drafts/{{.ID}}/cancel" hx-target="#journal-approval-error" hx-confirm="{{t $.Lang "journal_cancel_draft"}}"><button type="submit" class="button-secondary">{{t $.Lang "journal_cancel_draft"}}</button></form><a class="button-link button-link-secondary" href="/admin/journals?view=journal&amp;draft={{.ID}}">{{t $.Lang "edit_draft"}}</a>{{end}}{{if $.CanApprove}}<form method="post" action="/api/admin/journals/drafts/{{.ID}}/approve" hx-post="/api/admin/journals/drafts/{{.ID}}/approve" hx-target="#journal-approval-error" hx-swap="innerHTML"><button type="submit">{{t $.Lang "approve"}}</button></form>{{end}}</td>
         </tr>{{end}}</tbody>
 {{template "table-close" .}}
         {{template "form-error" (dict "ID" "journal-approval-error")}}
@@ -803,7 +826,27 @@
               </div>
             </td>
             <td>Rp {{nominal .TotalDebit}}</td><td>Rp {{nominal .TotalCredit}}</td><td>{{t $.Lang (printf "journal_status_%s" .Status)}}</td>
-            <td><a class="button-link button-link-secondary" href="/admin/journals/{{.ID}}/print" target="_blank" rel="noopener">{{t $.Lang "print_transaction_receipt"}}</a>{{if and $.CanRecord .CanReverse}}<form method="post" action="/api/admin/journals/{{.ID}}/reverse" hx-post="/api/admin/journals/{{.ID}}/reverse" hx-target="#journal-reversal-error" hx-swap="innerHTML"><label>{{t $.Lang "correction_reason"}} <input name="reason" maxlength="500" required></label><label>{{t $.Lang "date"}} <input name="date" type="date" value="{{$.DefaultDate}}" required></label><button type="submit">{{t $.Lang "reverse_journal"}}</button></form>{{else if .ReversalOf}}{{t $.Lang "journal_reversed"}}{{end}}</td>
+            <td><a class="button-link button-link-secondary" href="/admin/journals/{{.ID}}/print" target="_blank" rel="noopener">{{t $.Lang "print_transaction_receipt"}}</a>
+              {{range index $.CorrectionHistory .ID}}
+                <details><summary>{{t $.Lang "journal_history"}}</summary>
+                  <p>{{.Reason}}</p>
+                  <a href="/admin/journals/{{.Original}}/print">{{.Reference}}</a> ·
+                  <a href="/admin/journals/{{.Reversal}}/print">{{t $.Lang "journal_reversed"}}</a>
+                  {{if .Replacement}} · <a href="/admin/journals/{{.Replacement}}/print">{{t $.Lang "journal_replacement"}}</a>{{end}}
+                </details>
+              {{end}}
+              {{if index $.PendingCorrections .ID}}{{t $.Lang "pending_approval"}}
+              {{else if and .GeneralJournal .CanReverse $.CanCorrect}}
+                <a class="button-link button-link-secondary" href="/admin/journals?edit={{.ID}}">{{t $.Lang "journal_edit"}}</a>
+                <details><summary>{{t $.Lang "journal_delete"}}</summary>
+                  <p>{{.ReferenceNo}} · {{.Date}} · {{.Description}} · Rp {{nominal .TotalDebit}}</p>
+                  <p>{{t $.Lang "journal_delete_help"}}</p>
+                  <form method="post" action="/api/admin/journals/{{.ID}}/delete" hx-post="/api/admin/journals/{{.ID}}/delete" hx-target="#journal-reversal-error">
+                    <label>{{t $.Lang "correction_reason"}} <input name="reason" maxlength="500" required></label>
+                    <button type="submit">{{t $.Lang "submit_for_approval"}}</button>
+                  </form>
+                </details>
+              {{else if and $.CanRecord .CanReverse (not .GeneralJournal)}}<form method="post" action="/api/admin/journals/{{.ID}}/reverse" hx-post="/api/admin/journals/{{.ID}}/reverse" hx-target="#journal-reversal-error" hx-swap="innerHTML"><label>{{t $.Lang "correction_reason"}} <input name="reason" maxlength="500" required></label><label>{{t $.Lang "date"}} <input name="date" type="date" value="{{$.DefaultDate}}" required></label><button type="submit">{{t $.Lang "reverse_journal"}}</button></form>{{else if .ReversalOf}}{{t $.Lang "journal_reversed"}}{{end}}</td>
           </tr>{{end}}</tbody>
 {{template "table-close" .}}
         {{else}}{{template "empty-state" (t .Lang "no_journal_entries")}}{{end}}

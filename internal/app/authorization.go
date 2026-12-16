@@ -30,6 +30,7 @@ const (
 	PermissionTransactionsView            Permission = "transactions.view"
 	PermissionTransactionsRecord          Permission = "transactions.record"
 	PermissionTransactionsApprove         Permission = "transactions.approve"
+	PermissionJournalsCorrect             Permission = "journals.correct"
 	PermissionJournalsView                Permission = "journals.view"
 	PermissionJournalsManage              Permission = "journals.manage"
 	PermissionJournalsApprove             Permission = "journals.approve"
@@ -50,6 +51,7 @@ const (
 
 var officerPermissions = map[string]map[Permission]bool{
 	"admin": {
+		PermissionJournalsView: true, PermissionJournalsCorrect: true,
 		PermissionDashboardView: true, PermissionReportsView: true,
 		PermissionMembersView: true, PermissionMembersManage: true, PermissionMemberAccountsManage: true,
 		PermissionSavingsView: true, PermissionSavingsRecord: true,
@@ -88,6 +90,7 @@ var officerPermissions = map[string]map[Permission]bool{
 		permissions[PermissionTransactionsApprove] = true
 		permissions[PermissionJournalsManage] = true
 		permissions[PermissionJournalsApprove] = true
+		permissions[PermissionJournalsCorrect] = true
 		permissions[PermissionCOAManage] = true
 		permissions[PermissionCOAAccountsManage] = true
 		permissions[PermissionCOAApprove] = true
@@ -124,7 +127,7 @@ var allPermissions = []Permission{
 	PermissionTransactionsView,
 	PermissionTransactionsRecord,
 	PermissionTransactionsApprove,
-	PermissionJournalsView,
+	PermissionJournalsView, PermissionJournalsCorrect,
 	PermissionJournalsManage,
 	PermissionJournalsApprove,
 	PermissionTransactionSourceEdit,

@@ -34,6 +34,7 @@ type CashTransactionCategory struct {
 }
 
 type manualCashTransactionRequest struct {
+	Reason      string                         `json:"reason,omitempty"`
 	Direction   string                         `json:"direction" form:"direction"` // Ignored; derived from cash/bank COA lines.
 	Source      string                         `json:"source" form:"source"`       // Legacy input; ignored.
 	COACode     string                         `json:"coa_code" form:"coa_code"`   // Legacy input; ignored.
@@ -172,6 +173,7 @@ func manualCashTransactionRequestFromContext(c *gin.Context) (manualCashTransact
 	var req manualCashTransactionRequest
 	if isBrowserFormRequest(c) {
 		if err := c.Request.ParseForm(); err == nil {
+			req.Reason = c.PostForm("reason")
 			req.CategoryID = c.PostForm("category_id")
 			req.Description = c.PostForm("description")
 			req.RecordDate = c.PostForm("transaction_date")
@@ -386,7 +388,7 @@ func (s *Server) approveManualCashTransactionDraft(c *gin.Context) {
 	}
 	draftTransactionID := posted["draft_transaction_id"]
 	delete(posted, "draft_transaction_id")
-	if _, err := tx.Exec(`UPDATE manual_cash_transaction_drafts SET status='approved',approved_by=$1,transaction_id=$2,approved_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=$3 AND status='pending'`, user.ID, draftTransactionID, draftID); err != nil {
+	if _, err := tx.Exec(`UPDATE manual_cash_transaction_drafts SET status='approved',approved_by=$1,transaction_id=$2,posted_journal_id=(SELECT id FROM financial_journal_entries WHERE transaction_type='manual' AND transaction_id=$4),approved_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=$3 AND status='pending'`, user.ID, draftTransactionID, draftID, posted["id"]); err != nil {
 		respondManualCashTransactionResult(c, entryType, nil, err)
 		return
 	}

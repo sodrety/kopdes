@@ -1,0 +1,168 @@
+package app_test
+
+import (
+	"encoding/json"
+	"github.com/xuri/excelize/v2"
+	"net/http/httptest"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+)
+
+func TestJournalCorrections(t *testing.T) { exerciseJournalCorrections(t, newTestFixture(t)) }
+
+func exerciseJournalCorrections(t *testing.T, f testFixture) {
+	seedUser(t, f.db, "j-admin", "journal-admin@coop.test", "password", "admin")
+	seedUser(t, f.db, "j-creator", "creator@coop.test", "password", "bendahara")
+	admin := f.login(t, "journal-admin@coop.test", "password")
+	chair := f.login(t, "ketua-i@coop.test", "password")
+	creator := f.login(t, "creator@coop.test", "password")
+	if _, err := f.db.Exec(`INSERT INTO coa_accounts(id,code,name,account_type,subtype,normal_balance,is_group,active) VALUES
+ ('j-bank','J-BANK','Test bank','asset','bank','D',FALSE,TRUE),
+ ('j-ar','J-AR','Test receivable','asset','receivable','D',FALSE,TRUE),
+ ('j-rev','J-REV','Test revenue','revenue','income','C',FALSE,TRUE)`); err != nil {
+		t.Fatal(err)
+	}
+	call := func(token, path, body string) *httptest.ResponseRecorder {
+		method := "POST"
+		if strings.HasPrefix(path, "/admin/") {
+			method = "GET"
+		} else {
+			path = "/api/admin/journals" + path
+		}
+		r := httptest.NewRequest(method, path, strings.NewReader(body))
+		r.Header.Set("Authorization", "Bearer "+token)
+		r.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		f.server.ServeHTTP(w, r)
+		return w
+	}
+	check := func(token, path, body string, status int) string {
+		t.Helper()
+		w := call(token, path, body)
+		if w.Code != status {
+			t.Fatalf("%s got %d expected %d %.350s", path, w.Code, status, w.Body.String())
+		}
+		return w.Body.String()
+	}
+	lookup := func(q string) string {
+		t.Helper()
+		var id string
+		if err := f.db.QueryRow(q).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	balance := func(want int) {
+		t.Helper()
+		file, err := excelize.OpenReader(strings.NewReader(check(admin, "/admin/journals?view=ledger&account=J-BANK&date_from=2026-05-01&date_to=2026-05-31&export=xlsx", "", 200)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer file.Close()
+		value, err := file.GetCellValue(file.GetSheetName(0), "D3")
+		if err != nil || value != strconv.Itoa(want) {
+			t.Fatalf("ledger export ending balance %q want %d: %v", value, want, err)
+		}
+		var cash, ledger, total int
+		if err := f.db.QueryRow(`SELECT COALESCE(SUM(CASE WHEN direction='cash_in' THEN amount ELSE -amount END),0) FROM manual_cash_transactions`).Scan(&cash); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.db.QueryRow(`SELECT SUM(CASE WHEN coa_code='J-BANK' THEN CASE WHEN side='debit' THEN amount ELSE -amount END ELSE 0 END), SUM(CASE WHEN side='debit' THEN amount ELSE -amount END) FROM financial_journal_lines`).Scan(&ledger, &total); err != nil {
+			t.Fatal(err)
+		}
+		if cash != want || ledger != want || total != 0 {
+			t.Fatalf("want %d, cash=%d ledger=%d difference=%d", want, cash, ledger, total)
+		}
+	}
+	body := `{"transaction_date":"2026-05-01","description":"Original","note":"Saved note","reference_no":"JC-001","lines":[{"coa_code":"J-BANK","debit":1000},{"coa_code":"J-REV","credit":1000}],"reason":"Correction"}`
+	draft := func(body string) string {
+		var row struct{ ID string }
+		if err := json.Unmarshal([]byte(check(creator, "", body, 201)), &row); err != nil {
+			t.Fatal(err)
+		}
+		return "/drafts/" + row.ID
+	}
+	d := draft(body)
+	check(creator, d, body, 403)
+	check(admin, d, body, 201)
+	check(chair, d+"/cancel", "", 201)
+	check(chair, d+"/approve", "", 404)
+	post := draft(body)
+	check(chair, post+"/approve", "", 201)
+	id := lookup("SELECT id FROM financial_journal_entries WHERE reference_no='JC-001'")
+	balance(1000)
+	if !strings.Contains(check(admin, "/admin/journals?edit="+id, "", 200), "/"+id+"/edit") {
+		t.Fatal("missing edit form")
+	}
+	check(creator, "/"+id+"/delete", body, 403)
+	check(creator, "/"+id+"/reverse", `{"reason":"bypass"}`, 409)
+	edit := strings.ReplaceAll(body, "1000", "750")
+	check(admin, "/"+id+"/edit", strings.Replace(edit, "750", "700", 1), 400)
+	check(admin, "/"+id+"/edit", strings.Replace(edit, "J-REV", "BAD-COA", 1), 201)
+	pending := func() string {
+		return "/corrections/" + lookup("SELECT id FROM journal_corrections WHERE status='pending'")
+	}
+	p := pending()
+	check(chair, p+"/approve", "", 400)
+	balance(1000)
+	check(admin, p+"/cancel", "", 201)
+	check(admin, "/"+id+"/edit", edit, 201)
+	check(chair, "/"+id+"/delete", body, 409)
+	p = pending()
+	if !strings.Contains(check(chair, "/admin/journals", "", 200), p+"/approve") {
+		t.Fatal("missing approval")
+	}
+	check(admin, p+"/approve", "", 403)
+	balance(1000)
+	var wg sync.WaitGroup
+	var codes [2]int
+	for i := range codes {
+		wg.Add(1)
+		go func(i int) { defer wg.Done(); codes[i] = call(chair, p+"/approve", "").Code }(i)
+	}
+	wg.Wait()
+	if codes != [2]int{201, 409} && codes != [2]int{409, 201} {
+		t.Fatalf("concurrent approval %v", codes)
+	}
+	balance(750)
+	check(admin, "/"+id+"/edit", edit, 409)
+	replacement := lookup("SELECT replacement_id FROM journal_corrections WHERE status='approved'")
+	reversal := lookup("SELECT reversal_id FROM journal_corrections WHERE status='approved'")
+	check(chair, "/"+reversal+"/delete", body, 409)
+	check(chair, "/"+replacement+"/delete", body, 201)
+	check(chair, pending()+"/approve", "", 201)
+	balance(0)
+	check(admin, "/admin/journals", "", 200)
+	check(admin, "/admin/journals?view=trial_balance", "", 200)
+	check(admin, "/admin/journals?view=ledger&account=J-BANK", "", 200)
+	check(admin, "/admin/journals?view=journal&export=xlsx&date_from=2026-05-01&date_to=2026-05-31", "", 200)
+	noncash := strings.ReplaceAll(strings.Replace(body, "JC-001", "JC-002", 1), "J-BANK", "J-AR")
+	check(chair, draft(noncash)+"/approve", "", 201)
+	id = lookup("SELECT id FROM financial_journal_entries WHERE reference_no='JC-002'")
+	if !strings.Contains(check(admin, "/admin/journals?edit="+id, "", 200), "Saved note") {
+		t.Fatal("missing non-cash note")
+	}
+	check(admin, "/"+id+"/delete", body, 201)
+	check(chair, pending()+"/approve", "", 201)
+	balance(0)
+	if lookup("SELECT COUNT(*) FROM manual_cash_transactions") != "4" {
+		t.Fatal("unexpected cash movement")
+	}
+
+	outgoing := strings.NewReplacer("JC-001", "JC-003", "J-BANK", "J-REV", "J-REV", "J-BANK").Replace(body)
+	check(chair, draft(outgoing)+"/approve", "", 201)
+	balance(-1000)
+	id = lookup("SELECT id FROM financial_journal_entries WHERE reference_no='JC-003'")
+	check(chair, "/"+id+"/delete", body, 201)
+	check(chair, pending()+"/approve", "", 201)
+	balance(0)
+	check(chair, draft(strings.Replace(body, "JC-001", "JC-004", 1))+"/approve", "", 201)
+	id = lookup("SELECT id FROM financial_journal_entries WHERE reference_no='JC-004'")
+	if _, err := f.db.Exec(`UPDATE manual_cash_transaction_drafts SET entry_type='cash' WHERE posted_journal_id=$1`, id); err != nil {
+		t.Fatal(err)
+	}
+	check(admin, "/"+id+"/edit", body, 409)
+	check(admin, "/"+id+"/delete", body, 409)
+}

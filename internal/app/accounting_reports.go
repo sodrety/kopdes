@@ -40,6 +40,7 @@ type FinancialJournalEntryView struct {
 	TotalDebit       int64
 	TotalCredit      int64
 	CanReverse       bool
+	GeneralJournal   bool
 	Lines            []FinancialJournalLineView
 }
 
@@ -188,6 +189,10 @@ func (s *Server) adminJournalsPage(c *gin.Context) {
 		data["Entries"] = entries
 	}
 	current, _ := currentUser(c)
+	data["CanCorrect"] = hasPermission(current.Role, PermissionJournalsCorrect)
+	if view == "journal" && !s.loadJournalCorrections(c, data, current.Role) {
+		return
+	}
 	data["CanRecord"] = hasPermission(current.Role, PermissionJournalsManage)
 	data["CanApprove"] = hasPermission(current.Role, PermissionJournalsApprove)
 	data["JournalFormLines"] = []manualCashJournalLineRequest{{}, {}}
@@ -199,7 +204,7 @@ func (s *Server) adminJournalsPage(c *gin.Context) {
 	data["JournalDrafts"] = drafts
 	draftID := strings.TrimSpace(c.Query("draft"))
 	if draftID != "" && view == "journal" {
-		if !hasPermission(current.Role, PermissionJournalsManage) {
+		if !hasPermission(current.Role, PermissionJournalsCorrect) {
 			respondError(c, http.StatusNotFound, "NOT_FOUND", translate(languageFromRequest(c), "error_manual_cash_draft_not_found"))
 			return
 		}
@@ -309,7 +314,7 @@ func (s *Server) financialJournalsForAdminLimit(dateFrom, dateTo, memberID strin
 		e.category,e.loan_type,e.status,e.recorded_by,COALESCE(e.reversal_of,''),e.correction_reason,
 		COALESCE(SUM(CASE WHEN l.side='debit' THEN l.amount ELSE 0 END),0),
 		COALESCE(SUM(CASE WHEN l.side='credit' THEN l.amount ELSE 0 END),0),
-		(e.status='posted' AND e.transaction_type<>'loan_suspension_fee' AND NOT EXISTS(SELECT 1 FROM financial_journal_entries r WHERE r.reversal_of=e.id))
+		(` + generalJournalOrigin + `), (e.reversal_of IS NULL AND e.status='posted' AND e.transaction_type<>'loan_suspension_fee' AND NOT EXISTS(SELECT 1 FROM financial_journal_entries r WHERE r.reversal_of=e.id))
 		FROM financial_journal_entries e LEFT JOIN journal_members jm ON jm.journal_id=e.id LEFT JOIN financial_journal_lines l ON l.journal_id=e.id WHERE 1=1`
 	args := []any{}
 	if dateFrom != "" {
@@ -335,7 +340,7 @@ func (s *Server) financialJournalsForAdminLimit(dateFrom, dateTo, memberID strin
 	entries := make([]FinancialJournalEntryView, 0)
 	for rows.Next() {
 		var item FinancialJournalEntryView
-		if err := rows.Scan(&item.ID, &item.ReferenceNo, &item.TransactionType, &item.Date, &item.Description, &item.MemberID, &item.MemberNo, &item.MemberName, &item.Category, &item.LoanType, &item.Status, &item.RecordedBy, &item.ReversalOf, &item.CorrectionReason, &item.TotalDebit, &item.TotalCredit, &item.CanReverse); err != nil {
+		if err := rows.Scan(&item.ID, &item.ReferenceNo, &item.TransactionType, &item.Date, &item.Description, &item.MemberID, &item.MemberNo, &item.MemberName, &item.Category, &item.LoanType, &item.Status, &item.RecordedBy, &item.ReversalOf, &item.CorrectionReason, &item.TotalDebit, &item.TotalCredit, &item.GeneralJournal, &item.CanReverse); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -512,6 +517,11 @@ func (s *Server) reverseFinancialJournal(c *gin.Context) {
 	}
 	s.financialMu.Lock()
 	defer s.financialMu.Unlock()
+	var protected bool
+	if err := s.db.QueryRow(`SELECT (e.reversal_of IS NOT NULL OR (`+generalJournalOrigin+`)) FROM financial_journal_entries e WHERE e.id=$1`, c.Param("id")).Scan(&protected); err != nil || protected {
+		respondError(c, 409, "BUSINESS_RULE_VIOLATION", translate(languageFromRequest(c), "journal_unavailable"))
+		return
+	}
 	err := s.reverseFinancialJournalTx(c.Param("id"), user.ID, date, strings.TrimSpace(req.Reason))
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
@@ -622,6 +632,7 @@ func (s *Server) reverseFinancialJournalWithinTx(tx *sql.Tx, journalID, actorID,
 	transactionID := newID()
 	reference, description := "REV-"+entry.ReferenceNo, "Reversal: "+entry.Description
 	legacyDirection, accountingDirection := "cash_in", accountingDirectionDebit
+	cashNet = -cashNet // The cash movement must mirror the inverted journal lines.
 	cashAmount := cashNet
 	if cashNet < 0 {
 		legacyDirection, accountingDirection = "cash_out", accountingDirectionCredit
@@ -632,7 +643,7 @@ func (s *Server) reverseFinancialJournalWithinTx(tx *sql.Tx, journalID, actorID,
 		if err != nil {
 			return err
 		}
-		if _, err := tx.Exec(`INSERT INTO manual_cash_transactions(id,transaction_date,direction,source,coa_code,accounting_direction,category_id,description,amount,reference_no,note,recorded_by) VALUES($1,$2,$3,'bank',NULL,$4,NULL,$5,$6,$7,$8,$9)`, transactionID, reversalDate, legacyDirection, accountingDirection, description, cashAmount, reference, reason, actorID); err != nil {
+		if _, err := tx.Exec(`INSERT INTO manual_cash_transactions(id,transaction_date,direction,source,coa_code,accounting_direction,category_id,description,amount,reference_no,note,recorded_by) VALUES($1,$2,$3,'bank',NULL,$4,(SELECT m.category_id FROM manual_cash_transactions m JOIN financial_journal_entries e ON e.transaction_id=m.id WHERE e.id=$10 AND e.transaction_type='manual'),$5,$6,$7,$8,$9)`, transactionID, reversalDate, legacyDirection, accountingDirection, description, cashAmount, reference, reason, actorID, journalID); err != nil {
 			return err
 		}
 	}

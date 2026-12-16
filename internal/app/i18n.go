@@ -15,6 +15,16 @@ const (
 
 var translations = map[string]map[string]string{
 	defaultLanguage: {
+		"journal_edit":         "Edit journal",
+		"journal_delete":       "Delete journal",
+		"journal_cancel_draft": "Cancel draft",
+		"journal_pending":      "Pending journal corrections",
+		"journal_history":      "Correction history",
+		"journal_replacement":  "Replacement",
+		"journal_edit_help":    "Approval reverses the original on its posting date and posts a new entry. Keep the reference unchanged to generate a new number.",
+		"journal_delete_help":  "Approval reverses this entry on its original date. Its history is retained.",
+		"journal_unavailable":  "This entry is unavailable or already has a correction. Refresh the journal.",
+
 		"savings_loans_report":             "Savings and loans report",
 		"savings_loans_report_description": "One row per member with current savings balances and running loans. Loan totals include fees; remaining balances are split by loan type and include unpaid fees. Date filters select members with savings, loan or repayment activity during the period; balances remain current.",
 		"savings_loans_invalid_dates":      "Enter valid dates and ensure the from date is on or before the to date.",
@@ -1171,6 +1181,16 @@ var translations = map[string]map[string]string{
 		"error.Only pending withdrawal requests can be rejected":                           "Only pending withdrawal requests can be rejected",
 	},
 	bahasaLanguage: {
+		"journal_edit":         "Ubah jurnal",
+		"journal_delete":       "Hapus jurnal",
+		"journal_cancel_draft": "Batalkan draf",
+		"journal_pending":      "Koreksi jurnal menunggu persetujuan",
+		"journal_history":      "Riwayat koreksi",
+		"journal_replacement":  "Jurnal pengganti",
+		"journal_edit_help":    "Setelah disetujui, jurnal lama dibalik pada tanggal asal dan jurnal pengganti dibukukan. Biarkan nomor referensi tetap untuk membuat nomor baru.",
+		"journal_delete_help":  "Setelah disetujui, jurnal dibalik pada tanggal asal. Riwayat jurnal tetap tersimpan.",
+		"journal_unavailable":  "Jurnal tidak tersedia atau sudah memiliki koreksi. Muat ulang halaman jurnal.",
+
 		"savings_loans_report":             "Laporan Simpan Pinjam",
 		"savings_loans_report_description": "Satu baris per anggota berisi saldo simpanan terkini dan pinjaman berjalan. Total pinjaman termasuk biaya; sisa saldo dirinci per jenis pinjaman dan sudah termasuk biaya yang belum dibayar. Filter tanggal memilih anggota dengan aktivitas simpanan, pinjaman, atau angsuran pada periode tersebut; saldo tetap terkini.",
 		"savings_loans_invalid_dates":      "Masukkan tanggal yang valid dan pastikan tanggal awal tidak melewati tanggal akhir.",
