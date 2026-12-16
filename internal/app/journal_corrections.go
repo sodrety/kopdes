@@ -199,6 +199,14 @@ func (s *Server) requestJournalCorrection(c *gin.Context) {
 		if err := tx.QueryRow(`SELECT e.reference_no FROM financial_journal_entries e WHERE e.id=$1 AND `+correctableJournal+rowLockClause(s.db), id).Scan(&ref); err != nil {
 			return err
 		}
+		// Recheck after acquiring the entry lock in case a concurrent reversal just committed.
+		var reversed bool
+		if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM financial_journal_entries WHERE reversal_of=$1)`, id).Scan(&reversed); err != nil {
+			return err
+		}
+		if reversed {
+			return errJournalAlreadyReversed
+		}
 		action := "edit"
 		var req manualCashTransactionRequest
 		if strings.HasSuffix(c.FullPath(), "/delete") {
@@ -247,6 +255,9 @@ func (s *Server) decideJournalCorrection(c *gin.Context) {
 		var date string
 		if err := tx.QueryRow(`SELECT e.transaction_date FROM financial_journal_entries e WHERE e.id=$1 AND `+correctableJournal+rowLockClause(s.db), original).Scan(&date); err != nil {
 			return err
+		}
+		if action == "delete" {
+			return deleteGeneralJournalTx(tx, original, id, actor)
 		}
 		if err := s.reverseFinancialJournalWithinTx(tx, original, actor, date, reason); err != nil {
 			return err

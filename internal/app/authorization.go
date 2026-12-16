@@ -51,7 +51,6 @@ const (
 
 var officerPermissions = map[string]map[Permission]bool{
 	"admin": {
-		PermissionJournalsView: true, PermissionJournalsCorrect: true,
 		PermissionDashboardView: true, PermissionReportsView: true,
 		PermissionMembersView: true, PermissionMembersManage: true, PermissionMemberAccountsManage: true,
 		PermissionSavingsView: true, PermissionSavingsRecord: true,

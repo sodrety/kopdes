@@ -764,6 +764,7 @@
         <article>
           <strong>{{if eq .Action "edit"}}{{t $.Lang "journal_edit"}}{{else}}{{t $.Lang "journal_delete"}}{{end}} · <a href="/admin/journals/{{.Original}}/print">{{.Reference}}</a></strong>
           <p>{{.Requester}} · {{.Reason}}</p>
+          {{if eq .Action "delete"}}<p>{{t $.Lang "journal_delete_help"}}</p>{{end}}
           {{if eq .Action "edit"}}
           <p>{{.Proposed.RecordDate}} · {{.Proposed.ReferenceNo}} · {{.Proposed.Description}} · {{.Proposed.Note}}</p>
           {{range .Proposed.Lines}}<div>{{.COACode}} · {{if .Debit}}{{t $.Lang "debit"}} Rp {{nominal .Debit}}{{else}}{{t $.Lang "credit"}} Rp {{nominal .Credit}}{{end}}</div>{{end}}
@@ -846,7 +847,8 @@
                     <button type="submit">{{t $.Lang "submit_for_approval"}}</button>
                   </form>
                 </details>
-              {{else if and $.CanRecord .CanReverse (not .GeneralJournal)}}<form method="post" action="/api/admin/journals/{{.ID}}/reverse" hx-post="/api/admin/journals/{{.ID}}/reverse" hx-target="#journal-reversal-error" hx-swap="innerHTML"><label>{{t $.Lang "correction_reason"}} <input name="reason" maxlength="500" required></label><label>{{t $.Lang "date"}} <input name="date" type="date" value="{{$.DefaultDate}}" required></label><button type="submit">{{t $.Lang "reverse_journal"}}</button></form>{{else if .ReversalOf}}{{t $.Lang "journal_reversed"}}{{end}}</td>
+              {{end}}
+              {{if and $.CanRecord .CanReverse (not (index $.PendingCorrections .ID)) (or (not .GeneralJournal) $.CanCorrect)}}<form method="post" action="/api/admin/journals/{{.ID}}/reverse" hx-post="/api/admin/journals/{{.ID}}/reverse" hx-target="#journal-reversal-error" hx-swap="innerHTML"><label>{{t $.Lang "correction_reason"}} <input name="reason" maxlength="500" required></label><label>{{t $.Lang "date"}} <input name="date" type="date" value="{{$.DefaultDate}}" required></label><button type="submit">{{t $.Lang "reverse_journal"}}</button></form>{{else if .ReversalOf}}{{t $.Lang "journal_reversed"}}{{end}}</td>
           </tr>{{end}}</tbody>
 {{template "table-close" .}}
         {{else}}{{template "empty-state" (t .Lang "no_journal_entries")}}{{end}}

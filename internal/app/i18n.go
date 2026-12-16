@@ -22,7 +22,7 @@ var translations = map[string]map[string]string{
 		"journal_history":      "Correction history",
 		"journal_replacement":  "Replacement",
 		"journal_edit_help":    "Approval reverses the original on its posting date and posts a new entry. Keep the reference unchanged to generate a new number.",
-		"journal_delete_help":  "Approval reverses this entry on its original date. Its history is retained.",
+		"journal_delete_help":  "Approval permanently deletes this journal, its lines and any linked cash transaction. No reversal is posted.",
 		"journal_unavailable":  "This entry is unavailable or already has a correction. Refresh the journal.",
 
 		"savings_loans_report":             "Savings and loans report",
@@ -1188,7 +1188,7 @@ var translations = map[string]map[string]string{
 		"journal_history":      "Riwayat koreksi",
 		"journal_replacement":  "Jurnal pengganti",
 		"journal_edit_help":    "Setelah disetujui, jurnal lama dibalik pada tanggal asal dan jurnal pengganti dibukukan. Biarkan nomor referensi tetap untuk membuat nomor baru.",
-		"journal_delete_help":  "Setelah disetujui, jurnal dibalik pada tanggal asal. Riwayat jurnal tetap tersimpan.",
+		"journal_delete_help":  "Setelah disetujui, jurnal, rincian, dan transaksi kas terkait dihapus permanen tanpa jurnal pembalik.",
 		"journal_unavailable":  "Jurnal tidak tersedia atau sudah memiliki koreksi. Muat ulang halaman jurnal.",
 
 		"savings_loans_report":             "Laporan Simpan Pinjam",

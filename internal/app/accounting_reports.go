@@ -517,15 +517,12 @@ func (s *Server) reverseFinancialJournal(c *gin.Context) {
 	}
 	s.financialMu.Lock()
 	defer s.financialMu.Unlock()
-	var protected bool
-	if err := s.db.QueryRow(`SELECT (e.reversal_of IS NOT NULL OR (`+generalJournalOrigin+`)) FROM financial_journal_entries e WHERE e.id=$1`, c.Param("id")).Scan(&protected); err != nil || protected {
-		respondError(c, 409, "BUSINESS_RULE_VIOLATION", translate(languageFromRequest(c), "journal_unavailable"))
-		return
-	}
-	err := s.reverseFinancialJournalTx(c.Param("id"), user.ID, date, strings.TrimSpace(req.Reason))
+	err := s.reverseFinancialJournalTx(c.Param("id"), user.ID, date, strings.TrimSpace(req.Reason), hasPermission(user.Role, PermissionJournalsCorrect))
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		respondError(c, http.StatusNotFound, "NOT_FOUND", translate(languageFromRequest(c), "error_journal_not_found"))
+	case errors.Is(err, errJournalUnavailable):
+		respondError(c, 409, "BUSINESS_RULE_VIOLATION", translate(languageFromRequest(c), "journal_unavailable"))
 	case errors.Is(err, errJournalNotPosted):
 		respondError(c, http.StatusConflict, "BUSINESS_RULE_VIOLATION", translate(languageFromRequest(c), "error_journal_not_posted"))
 	case errors.Is(err, errJournalAlreadyReversed):
@@ -539,12 +536,22 @@ func (s *Server) reverseFinancialJournal(c *gin.Context) {
 	}
 }
 
-func (s *Server) reverseFinancialJournalTx(journalID, actorID, reversalDate, reason string) error {
+func (s *Server) reverseFinancialJournalTx(journalID, actorID, reversalDate, reason string, canCorrect bool) error {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
+	var general, reversal, pending bool
+	if err := tx.QueryRow(`SELECT (`+generalJournalOrigin+`),e.reversal_of IS NOT NULL FROM financial_journal_entries e WHERE e.id=$1`+rowLockClause(s.db), journalID).Scan(&general, &reversal); err != nil {
+		return err
+	}
+	if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM journal_corrections WHERE journal_id=$1 AND status='pending')`, journalID).Scan(&pending); err != nil {
+		return err
+	}
+	if reversal || pending || (general && !canCorrect) {
+		return errJournalUnavailable
+	}
 	if err := s.reverseFinancialJournalWithinTx(tx, journalID, actorID, reversalDate, reason); err != nil {
 		return err
 	}
