@@ -85,6 +85,12 @@ func exerciseJournalCorrections(t *testing.T, f testFixture) {
 		return "/drafts/" + row.ID
 	}
 	d := draft(body)
+	if !strings.Contains(check(chair, "/admin/journals", "", 200), `id="journal-entry-form">`) {
+		t.Fatal("new journal form should start collapsed")
+	}
+	if !strings.Contains(check(chair, "/admin/journals?draft="+strings.TrimPrefix(d, "/drafts/"), "", 200), `id="journal-entry-form" open>`) {
+		t.Fatal("draft editor should start expanded")
+	}
 	check(admin, "/admin/journals", "", 403)
 	check(admin, d, body, 403)
 	check(admin, d+"/cancel", "", 403)
@@ -96,7 +102,8 @@ func exerciseJournalCorrections(t *testing.T, f testFixture) {
 	check(chair, post+"/approve", "", 201)
 	id := lookup("SELECT id FROM financial_journal_entries WHERE reference_no='JC-001'")
 	balance(1000)
-	if !strings.Contains(check(chair, "/admin/journals?edit="+id, "", 200), "/"+id+"/edit") {
+	editor := check(chair, "/admin/journals?edit="+id, "", 200)
+	if !strings.Contains(editor, `id="journal-entry-form" open>`) || !strings.Contains(editor, "/"+id+"/edit") {
 		t.Fatal("missing edit form")
 	}
 	check(admin, "/admin/journals?edit="+id, "", 403)
@@ -202,4 +209,34 @@ func exerciseJournalCorrections(t *testing.T, f testFixture) {
 	}
 	check(chair, "/"+id+"/edit", body, 409)
 	check(chair, "/"+id+"/delete", body, 409)
+
+	// JC-005 is a reversed manual journal and JC-004 came from a cash voucher.
+	for _, tc := range []struct {
+		kind              string
+		manual, automatic bool
+	}{
+		{"", true, true}, {"manual", true, false}, {"automatic", false, true},
+	} {
+		path := "/admin/journals?view=journal&date_from=2026-05-01&date_to=2026-05-31&journal_type=" + tc.kind
+		html := check(chair, path, "", 200)
+		if tc.kind != "" && !strings.Contains(html, `value="`+tc.kind+`" selected`) {
+			t.Fatalf("selection lost for %s", tc.kind)
+		}
+		if strings.Contains(html, "JC-005") != tc.manual || strings.Contains(html, "JC-004") != tc.automatic {
+			t.Fatalf("wrong page entries for %q", tc.kind)
+		}
+		book, err := excelize.OpenReader(strings.NewReader(check(chair, path+"&export=xlsx", "", 200)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		refs, err := book.GetCols("Jurnal Umum")
+		book.Close()
+		if err != nil || len(refs) < 2 {
+			t.Fatalf("missing journal references: %v", err)
+		}
+		values := strings.Join(refs[1], " ")
+		if strings.Contains(values, "JC-005") != tc.manual || strings.Contains(values, "JC-004") != tc.automatic {
+			t.Fatalf("wrong export for %q: %s", tc.kind, values)
+		}
+	}
 }

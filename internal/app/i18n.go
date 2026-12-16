@@ -15,6 +15,11 @@ const (
 
 var translations = map[string]map[string]string{
 	defaultLanguage: {
+		"journal_type": "Journal type",
+		"journal_type_all": "All journals",
+		"journal_type_manual": "Manual journals",
+		"journal_type_automatic": "Automatic journals",
+
 		"journal_edit":         "Edit journal",
 		"journal_delete":       "Delete journal",
 		"journal_cancel_draft": "Cancel draft",
@@ -1181,6 +1186,11 @@ var translations = map[string]map[string]string{
 		"error.Only pending withdrawal requests can be rejected":                           "Only pending withdrawal requests can be rejected",
 	},
 	bahasaLanguage: {
+		"journal_type": "Jenis Jurnal",
+		"journal_type_all": "Semua Jurnal",
+		"journal_type_manual": "Jurnal Manual",
+		"journal_type_automatic": "Jurnal Otomatis",
+
 		"journal_edit":         "Ubah jurnal",
 		"journal_delete":       "Hapus jurnal",
 		"journal_cancel_draft": "Batalkan draf",

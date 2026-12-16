@@ -722,8 +722,8 @@
       </section>
       {{if eq .View "journal"}}
       {{if or .CanRecord .JournalDraftID .CorrectionID}}
-      <section class="panel form-panel">
-        <h2>{{if .CorrectionID}}{{t .Lang "journal_edit"}} · {{.JournalEditDraft.ReferenceNo}}{{else if .JournalDraftID}}{{t .Lang "edit_draft"}}{{else}}{{t .Lang "record_general_journal"}}{{end}}</h2>
+      <details class="panel form-panel" id="journal-entry-form"{{if or .JournalDraftID .CorrectionID}} open{{end}}>
+        <summary><strong>{{if .CorrectionID}}{{t .Lang "journal_edit"}} · {{.JournalEditDraft.ReferenceNo}}{{else if .JournalDraftID}}{{t .Lang "edit_draft"}}{{else}}{{t .Lang "record_general_journal"}}{{end}}</strong></summary>
         <p class="field-help">{{t .Lang "general_journal_form_help"}}</p>
         <form method="post" action="{{if .CorrectionID}}/api/admin/journals/{{.CorrectionID}}/edit{{else if .JournalDraftID}}/api/admin/journals/drafts/{{.JournalDraftID}}{{else}}/api/admin/journals{{end}}" hx-post="{{if .CorrectionID}}/api/admin/journals/{{.CorrectionID}}/edit{{else if .JournalDraftID}}/api/admin/journals/drafts/{{.JournalDraftID}}{{else}}/api/admin/journals{{end}}" hx-target="#general-journal-error" hx-swap="innerHTML">
           {{if .CorrectionID}}<p>{{t .Lang "journal_edit_help"}}</p>
@@ -755,7 +755,7 @@
           <div class="button-row"><button type="button" class="button-secondary" data-add-journal-line>{{t .Lang "add_journal_line"}}</button><button type="submit" data-journal-submit disabled>{{t .Lang "submit_for_approval"}}</button></div>
         </form>
         {{template "form-error" (dict "ID" "general-journal-error")}}
-      </section>
+      </details>
       {{end}}
       {{if .CorrectionRequests}}
       <section class="panel">
@@ -803,6 +803,13 @@
             <div class="member-picker" data-member-picker data-placeholder="{{t .Lang "member_picker_search"}}" data-empty="{{t .Lang "member_picker_empty"}}" data-invalid="{{t .Lang "member_picker_invalid"}}">
               <select name="member_id"><option value="">{{t .Lang "all_members"}}</option>{{range .Members}}<option value="{{.ID}}" {{if eq $.SelectedMemberID .ID}}selected{{end}}>{{.MemberNo}} — {{.FullName}}</option>{{end}}</select>
             </div>
+          </label>
+          <label>{{t .Lang "journal_type"}}
+            <select name="journal_type">
+              <option value="">{{t .Lang "journal_type_all"}}</option>
+              <option value="manual"{{if eq .JournalType "manual"}} selected{{end}}>{{t .Lang "journal_type_manual"}}</option>
+              <option value="automatic"{{if eq .JournalType "automatic"}} selected{{end}}>{{t .Lang "journal_type_automatic"}}</option>
+            </select>
           </label>
           <div class="filter-actions"><button type="submit">{{t .Lang "apply_filters"}}</button>
           <button type="submit" name="export" value="xlsx" class="button-secondary">{{t .Lang "export_xlsx"}}</button></div>

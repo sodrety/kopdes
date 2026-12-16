@@ -2017,6 +2017,15 @@ h2 {
 .panel > .table-scroll {
   margin: 0;
 }
+#journal-entry-form > summary {
+  margin: 0;
+  padding: 16px 20px;
+  color: var(--primary);
+  cursor: pointer;
+}
+#journal-entry-form[open] > summary {
+  border-bottom: 1px solid var(--surface-border);
+}
 .panel > h2 + .table-scroll {
   margin-top: 0;
 }

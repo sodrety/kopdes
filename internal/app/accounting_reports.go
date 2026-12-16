@@ -166,8 +166,13 @@ func (s *Server) adminJournalsPage(c *gin.Context) {
 		}
 		data["Members"] = members
 		data["SelectedMemberID"] = memberID
+		journalType := strings.TrimSpace(c.Query("journal_type"))
+		if journalType != "manual" && journalType != "automatic" {
+			journalType = ""
+		}
+		data["JournalType"] = journalType
 		if c.Query("export") == "xlsx" {
-			entries, err := s.financialJournalsForAdminExport(dateFrom, dateTo, memberID)
+			entries, err := s.financialJournalsForAdminExport(dateFrom, dateTo, memberID, journalType)
 			if err != nil {
 				respondError(c, http.StatusInternalServerError, "INTERNAL_SERVER_ERROR", translate(languageFromRequest(c), "error.Internal server error"))
 				return
@@ -181,7 +186,7 @@ func (s *Server) adminJournalsPage(c *gin.Context) {
 			c.Data(http.StatusOK, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", workbook)
 			return
 		}
-		entries, err := s.financialJournalsForAdmin(dateFrom, dateTo, memberID)
+		entries, err := s.financialJournalsForAdmin(dateFrom, dateTo, memberID, journalType)
 		if err != nil {
 			respondError(c, http.StatusInternalServerError, "INTERNAL_SERVER_ERROR", translate(languageFromRequest(c), "error.Internal server error"))
 			return
@@ -300,15 +305,15 @@ func (s *Server) adminJournalPrintPage(c *gin.Context) {
 	renderPage(c, "admin-journal-print", gin.H{"Lang": lang, "Entry": entry})
 }
 
-func (s *Server) financialJournalsForAdmin(dateFrom, dateTo, memberID string) ([]FinancialJournalEntryView, error) {
-	return s.financialJournalsForAdminLimit(dateFrom, dateTo, memberID, 500)
+func (s *Server) financialJournalsForAdmin(dateFrom, dateTo, memberID, journalType string) ([]FinancialJournalEntryView, error) {
+	return s.financialJournalsForAdminLimit(dateFrom, dateTo, memberID, journalType, 500)
 }
 
-func (s *Server) financialJournalsForAdminExport(dateFrom, dateTo, memberID string) ([]FinancialJournalEntryView, error) {
-	return s.financialJournalsForAdminLimit(dateFrom, dateTo, memberID, 0)
+func (s *Server) financialJournalsForAdminExport(dateFrom, dateTo, memberID, journalType string) ([]FinancialJournalEntryView, error) {
+	return s.financialJournalsForAdminLimit(dateFrom, dateTo, memberID, journalType, 0)
 }
 
-func (s *Server) financialJournalsForAdminLimit(dateFrom, dateTo, memberID string, limit int) ([]FinancialJournalEntryView, error) {
+func (s *Server) financialJournalsForAdminLimit(dateFrom, dateTo, memberID, journalType string, limit int) ([]FinancialJournalEntryView, error) {
 	query := financialJournalMemberCTE + ` SELECT e.id,e.reference_no,e.transaction_type,e.transaction_date,e.description,
 		COALESCE(jm.member_id,''),COALESCE(jm.member_no,''),COALESCE(jm.full_name,''),
 		e.category,e.loan_type,e.status,e.recorded_by,COALESCE(e.reversal_of,''),e.correction_reason,
@@ -328,6 +333,12 @@ func (s *Server) financialJournalsForAdminLimit(dateFrom, dateTo, memberID strin
 	if memberID != "" {
 		args = append(args, memberID)
 		query += ` AND jm.member_id=$` + strconv.Itoa(len(args))
+	}
+	switch journalType {
+	case "manual":
+		query += " AND (" + generalJournalOrigin + ")"
+	case "automatic":
+		query += " AND NOT (" + generalJournalOrigin + ")"
 	}
 	query += ` GROUP BY e.id,jm.member_id,jm.member_no,jm.full_name ORDER BY e.transaction_date DESC,e.created_at DESC,e.id DESC`
 	if limit > 0 {
