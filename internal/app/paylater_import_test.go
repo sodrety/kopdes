@@ -41,3 +41,44 @@ func TestPaylaterExcelWithPendingRequest(t *testing.T) {
 		t.Fatalf("expected immediate Paylater disbursement with due date %s and original request pending: count=%d err=%v", due, count, err)
 	}
 }
+
+func TestExcelMultipleLoansForSameMember(t *testing.T) {
+	fixture := newTestFixture(t)
+	manager := fixture.login(t, "admin@coop.test", "password")
+	super := establishSuperAdmin(t, fixture)
+	_, admin := provisionAdminOfficer(t, fixture, super, manager)
+	member := fixture.createMember(t, manager, `{"member_no":"MULTI-001","full_name":"Multiple Loans","join_date":"2026-01-01","status":"active","bank_name":"Bank Test","bank_account":"123","email":"multi@coop.test","password":"member-password"}`)
+	fixture.recordSaving(t, manager, member.ID, "deposit", 1000000, "MULTI-SAVING", "Capacity")
+	now := time.Now()
+	first := now.AddDate(0, 0, 30).Format("2006-01-02")
+	second := now.AddDate(0, 0, 40).Format("2006-01-02")
+	rows := [][]any{
+		{member.MemberNo, "Pembelian Barang/Paylater", 100000, 1, "First", "", first},
+		{member.MemberNo, "Reguler", 200000, 6, "Pending"},
+		{member.MemberNo, "Voucher", 50000, 1, "Voucher", 1000, first},
+		{member.MemberNo, "Pembelian Barang/Paylater", 120000, 1, "Second", "", second},
+	}
+	preview := adminLoanMultipartRequest(fixture, admin, voucherWorkbook(t, fixture, admin, rows))
+	var batch struct {
+		ID         string
+		ErrorCount int `json:"error_count"`
+	}
+	if err := json.Unmarshal(preview.Body.Bytes(), &batch); err != nil || preview.Code != http.StatusOK || batch.ErrorCount != 0 || batch.ID == "" {
+		t.Fatal(preview.Body.String())
+	}
+	commitVoucherBatch(t, fixture, admin, batch.ID)
+	commitVoucherBatch(t, fixture, admin, batch.ID)
+	var requests, loans, pending, matched int
+	err := fixture.db.QueryRow(`SELECT COUNT(*), COUNT(DISTINCT l.id),
+ SUM(CASE WHEN r.status='pending' AND r.loan_type='regular' THEN 1 ELSE 0 END),
+ SUM(CASE WHEN l.status='active' AND (
+ (l.loan_type='goods_purchase_paylater' AND l.total_obligation=105000 AND l.next_due_date=$3) OR
+ (l.loan_type='goods_purchase_paylater' AND l.total_obligation=126000 AND l.next_due_date=$4) OR
+ (l.loan_type='voucher' AND l.total_obligation=51000 AND l.next_due_date=$3)
+ ) THEN 1 ELSE 0 END)
+ FROM loan_requests r LEFT JOIN loans l ON l.loan_request_id=r.id
+ WHERE r.batch_id=$1 AND r.member_id=$2`, batch.ID, member.ID, first, second).Scan(&requests, &loans, &pending, &matched)
+	if err != nil || requests != 4 || loans != 3 || pending != 1 || matched != 3 {
+		t.Fatalf("requests=%d loans=%d pending=%d matched=%d err=%v", requests, loans, pending, matched, err)
+	}
+}

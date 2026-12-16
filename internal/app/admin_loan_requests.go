@@ -426,6 +426,18 @@ func isAutoApprovedLoanImportType(loanType string) bool {
 	return loanType == "voucher" || loanType == "goods_purchase_paylater"
 }
 
+// Immediate disbursements never occupy the member's pending request slot.
+func checkBatchPendingRequest(row *adminLoanRequestRow, pendingMembers map[string]bool) {
+	memberNo := strings.TrimSpace(row.MemberNo)
+	if memberNo == "" || isAutoApprovedLoanImportType(row.LoanType) {
+		return
+	}
+	if pendingMembers[memberNo] {
+		row.Errors = append(row.Errors, "admin_issue_duplicate_member")
+	}
+	pendingMembers[memberNo] = true
+}
+
 func (s *Server) validateAdminLoanBatchRows(rows []adminLoanRequestRow) ([]adminLoanRequestRow, []string, error) {
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -433,16 +445,10 @@ func (s *Server) validateAdminLoanBatchRows(rows []adminLoanRequestRow) ([]admin
 	}
 	defer func() { _ = tx.Rollback() }()
 	batchWarnings := []string{}
-	seen := map[string]bool{}
+	pendingMembers := map[string]bool{}
 	for index := range rows {
 		row := &rows[index]
-		memberNo := strings.TrimSpace(row.MemberNo)
-		if memberNo != "" && seen[memberNo] {
-			row.Errors = append(row.Errors, "admin_issue_duplicate_member")
-		}
-		if memberNo != "" {
-			seen[memberNo] = true
-		}
+		checkBatchPendingRequest(row, pendingMembers)
 		if len(row.Errors) == 0 {
 			if _, _, err := s.validateAdminLoanRow(tx, row, false, false); err != nil {
 				return nil, nil, err
@@ -993,15 +999,12 @@ func (s *Server) commitAdminLoanRequestBatch(actor User, batchID string, acknowl
 		validationRows[index] = adminLoanRequestRow{ExcelRow: row.ExcelRow, MemberNo: row.MemberNo, FullName: row.FullName, LoanType: row.LoanType, RequestedAmount: row.RequestedAmount, DurationMonths: row.DurationMonths, Purpose: row.Purpose, AdminFee: row.AdminFee, FirstDueDate: row.FirstDueDate, Warnings: row.Warnings}
 	}
 	newBatchWarnings := []string{}
-	seen := map[string]bool{}
+	pendingMembers := map[string]bool{}
 	for index := range validationRows {
 		row := &validationRows[index]
 		row.Errors = nil
 		row.Warnings = nil
-		if seen[row.MemberNo] {
-			row.Errors = append(row.Errors, "admin_issue_duplicate_member")
-		}
-		seen[row.MemberNo] = true
+		checkBatchPendingRequest(row, pendingMembers)
 		if len(row.Errors) == 0 {
 			if _, _, err := s.validateAdminLoanRow(tx, row, true, false); err != nil {
 				return AdminLoanRequestBatch{}, err
