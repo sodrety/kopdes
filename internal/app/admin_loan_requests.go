@@ -19,7 +19,7 @@ import (
 )
 
 const (
-	adminLoanRequestTemplateVersion = "3"
+	adminLoanRequestTemplateVersion = "4"
 	adminLoanRequestHeaderRow       = 4
 	adminLoanRequestMaxRows         = 1000
 	adminLoanRequestMaxFileBytes    = 12 << 20
@@ -33,6 +33,7 @@ var adminLoanRequestHeaders = []string{
 	"Tujuan",
 	"Biaya Admin (Nominal)",
 	"Tanggal Jatuh Tempo Pertama",
+	"Tanggal Pencairan",
 }
 
 var adminLoanTypeLabels = map[string]string{
@@ -65,6 +66,7 @@ var (
 )
 
 type adminLoanRequestInput struct {
+	DisbursementDate    string `json:"-" form:"-"`
 	AdminFee            *int64 `json:"admin_fee" form:"admin_fee"`
 	FirstDueDate        string `json:"first_due_date" form:"first_due_date"`
 	MemberNo            string `json:"member_no" form:"member_no"`
@@ -77,35 +79,37 @@ type adminLoanRequestInput struct {
 }
 
 type adminLoanRequestRow struct {
-	AdminFee        *int64
-	FirstDueDate    string
-	ExcelRow        int
-	MemberNo        string
-	FullName        string
-	LoanType        string
-	RequestedAmount int64
-	DurationMonths  int
-	Purpose         string
-	Errors          []string
-	Warnings        []string
-	RequestID       string
+	DisbursementDate string
+	AdminFee         *int64
+	FirstDueDate     string
+	ExcelRow         int
+	MemberNo         string
+	FullName         string
+	LoanType         string
+	RequestedAmount  int64
+	DurationMonths   int
+	Purpose          string
+	Errors           []string
+	Warnings         []string
+	RequestID        string
 }
 
 type AdminLoanRequestBatchRow struct {
-	AdminFee        *int64   `json:"admin_fee"`
-	FirstDueDate    string   `json:"first_due_date,omitempty"`
-	ID              string   `json:"id"`
-	ExcelRow        int      `json:"excel_row"`
-	MemberNo        string   `json:"member_no"`
-	FullName        string   `json:"full_name"`
-	LoanType        string   `json:"loan_type"`
-	RequestedAmount int64    `json:"requested_amount"`
-	DurationMonths  int      `json:"duration_months"`
-	Purpose         string   `json:"purpose"`
-	Status          string   `json:"status"`
-	Errors          []string `json:"errors,omitempty"`
-	Warnings        []string `json:"warnings,omitempty"`
-	RequestID       string   `json:"request_id,omitempty"`
+	DisbursementDate string   `json:"disbursement_date,omitempty"`
+	AdminFee         *int64   `json:"admin_fee"`
+	FirstDueDate     string   `json:"first_due_date,omitempty"`
+	ID               string   `json:"id"`
+	ExcelRow         int      `json:"excel_row"`
+	MemberNo         string   `json:"member_no"`
+	FullName         string   `json:"full_name"`
+	LoanType         string   `json:"loan_type"`
+	RequestedAmount  int64    `json:"requested_amount"`
+	DurationMonths   int      `json:"duration_months"`
+	Purpose          string   `json:"purpose"`
+	Status           string   `json:"status"`
+	Errors           []string `json:"errors,omitempty"`
+	Warnings         []string `json:"warnings,omitempty"`
+	RequestID        string   `json:"request_id,omitempty"`
 }
 
 type AdminLoanRequestBatch struct {
@@ -202,7 +206,7 @@ func parseAdminLoanWorkbook(data []byte) ([]adminLoanRequestRow, error) {
 		return nil, errInvalidAdminLoanWorkbook
 	}
 	version := cellValue(workbook, "Petunjuk", "B1")
-	if version != "1" && version != "2" && version != adminLoanRequestTemplateVersion {
+	if version != "1" && version != "2" && version != "3" && version != adminLoanRequestTemplateVersion {
 		return nil, errInvalidAdminLoanWorkbook
 	}
 	rows, err := workbook.GetRows("Pengajuan Pinjaman", excelize.Options{RawCellValue: true})
@@ -216,6 +220,8 @@ func parseAdminLoanWorkbook(data []byte) ([]adminLoanRequestRow, error) {
 		expectedHeaders = expectedHeaders[:5]
 	case "2":
 		expectedHeaders = expectedHeaders[:6]
+	case "3":
+		expectedHeaders = expectedHeaders[:7]
 	}
 	if len(headers) != len(expectedHeaders) {
 		return nil, errInvalidAdminLoanWorkbook
@@ -267,6 +273,14 @@ func parseAdminLoanWorkbook(data []byte) ([]adminLoanRequestRow, error) {
 				row.Errors = append(row.Errors, "admin_issue_first_due_date")
 			} else {
 				row.FirstDueDate = firstDueDate
+			}
+		}
+		if len(expectedHeaders) > 7 && cells[7] != "" {
+			date, err := parseAdminLoanWorkbookDate(cells[7])
+			if err != nil {
+				row.Errors = append(row.Errors, "error_invalid_loan_disbursement_date")
+			} else {
+				row.DisbursementDate = date
 			}
 		}
 		if extraValue {
@@ -357,8 +371,12 @@ func (s *Server) validateAdminLoanRow(tx *sql.Tx, row *adminLoanRequestRow, lock
 		row.Errors = append(row.Errors, "admin_issue_manual_admin_fee")
 		return "", nil, nil
 	}
+	if row.DisbursementDate != "" && !isAutoApprovedLoanImportType(row.LoanType) {
+		row.Errors = append(row.Errors, "admin_issue_disbursement_type")
+		return "", nil, nil
+	}
 	if row.FirstDueDate != "" {
-		if _, err := parseLoanDate(row.FirstDueDate); err != nil {
+		if _, err := parseLoanDate(row.FirstDueDate); err != nil || (row.ExcelRow > 0 && isAutoApprovedLoanImportType(row.LoanType) && row.FirstDueDate < importDisbursementDate(row.DisbursementDate)) {
 			row.Errors = append(row.Errors, "admin_issue_first_due_date")
 			return "", nil, nil
 		}
@@ -511,7 +529,7 @@ func (s *Server) persistAdminLoanBatch(actor User, fileName, fileHash string, ro
 		} else if len(row.Warnings) > 0 {
 			rowStatus = "warning"
 		}
-		if _, err := tx.Exec(`INSERT INTO loan_request_batch_rows (id,batch_id,excel_row,member_no,full_name,loan_type,requested_amount,duration_months,purpose,status,errors,warnings,admin_fee,first_due_date) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`, newID(), batchID, row.ExcelRow, row.MemberNo, row.FullName, row.LoanType, nullableInt64(row.RequestedAmount), nullableInt(row.DurationMonths), row.Purpose, rowStatus, joinAdminLoanIssues(row.Errors), joinAdminLoanIssues(row.Warnings), row.AdminFee, row.FirstDueDate); err != nil {
+		if _, err := tx.Exec(`INSERT INTO loan_request_batch_rows (id,batch_id,excel_row,member_no,full_name,loan_type,requested_amount,duration_months,purpose,status,errors,warnings,admin_fee,first_due_date,disbursement_date) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`, newID(), batchID, row.ExcelRow, row.MemberNo, row.FullName, row.LoanType, nullableInt64(row.RequestedAmount), nullableInt(row.DurationMonths), row.Purpose, rowStatus, joinAdminLoanIssues(row.Errors), joinAdminLoanIssues(row.Warnings), row.AdminFee, row.FirstDueDate, row.DisbursementDate); err != nil {
 			return AdminLoanRequestBatch{}, err
 		}
 	}
@@ -778,11 +796,18 @@ func (s *Server) insertAdminLoanRequestTx(tx *sql.Tx, actor User, memberID strin
 	return request, nil
 }
 
+func importDisbursementDate(date string) string {
+	if date != "" {
+		return date
+	}
+	return time.Now().In(jakartaLocation).Format("2006-01-02")
+}
+
 func (s *Server) createAutoApprovedImportedLoanTx(tx *sql.Tx, actor User, memberID string, input adminLoanRequestInput, batchID string) (LoanRequest, error) {
 	if batchID == "" || !isAutoApprovedLoanImportType(input.LoanType) || validateLoanRequestInput(loanRequestInput{LoanType: input.LoanType, RequestedAmount: input.RequestedAmount, DurationMonths: input.DurationMonths, Purpose: input.Purpose}) != nil {
 		return LoanRequest{}, errInvalidLoanRequest
 	}
-	startDate := time.Now().In(jakartaLocation).Format("2006-01-02")
+	startDate := importDisbursementDate(input.DisbursementDate)
 	var calc LoanScheduleCalculation
 	var adminFeePolicy string
 	switch input.LoanType {
@@ -996,7 +1021,7 @@ func (s *Server) commitAdminLoanRequestBatch(actor User, batchID string, acknowl
 	}
 	validationRows := make([]adminLoanRequestRow, len(rows))
 	for index, row := range rows {
-		validationRows[index] = adminLoanRequestRow{ExcelRow: row.ExcelRow, MemberNo: row.MemberNo, FullName: row.FullName, LoanType: row.LoanType, RequestedAmount: row.RequestedAmount, DurationMonths: row.DurationMonths, Purpose: row.Purpose, AdminFee: row.AdminFee, FirstDueDate: row.FirstDueDate, Warnings: row.Warnings}
+		validationRows[index] = adminLoanRequestRow{ExcelRow: row.ExcelRow, MemberNo: row.MemberNo, FullName: row.FullName, LoanType: row.LoanType, RequestedAmount: row.RequestedAmount, DurationMonths: row.DurationMonths, Purpose: row.Purpose, AdminFee: row.AdminFee, FirstDueDate: row.FirstDueDate, DisbursementDate: row.DisbursementDate, Warnings: row.Warnings}
 	}
 	newBatchWarnings := []string{}
 	pendingMembers := map[string]bool{}
@@ -1071,7 +1096,7 @@ func (s *Server) commitAdminLoanRequestBatch(actor User, batchID string, acknowl
 	created := 0
 	pendingApproval := 0
 	for index, row := range validationRows {
-		input := adminLoanRequestInput{MemberNo: row.MemberNo, LoanType: row.LoanType, RequestedAmount: row.RequestedAmount, DurationMonths: row.DurationMonths, Purpose: row.Purpose, AdminFee: row.AdminFee, FirstDueDate: row.FirstDueDate, AcknowledgeWarnings: acknowledge}
+		input := adminLoanRequestInput{MemberNo: row.MemberNo, LoanType: row.LoanType, RequestedAmount: row.RequestedAmount, DurationMonths: row.DurationMonths, Purpose: row.Purpose, AdminFee: row.AdminFee, FirstDueDate: row.FirstDueDate, DisbursementDate: row.DisbursementDate, AcknowledgeWarnings: acknowledge}
 		memberID, _, err := s.validateAdminLoanRow(tx, &row, true, false)
 		if err != nil {
 			return AdminLoanRequestBatch{}, err
@@ -1115,7 +1140,7 @@ func parseDBTime(value string) time.Time {
 }
 
 func adminLoanBatchRowsTx(tx *sql.Tx, batchID string) ([]AdminLoanRequestBatchRow, error) {
-	rows, err := tx.Query(`SELECT id,excel_row,member_no,full_name,loan_type,COALESCE(requested_amount,0),COALESCE(duration_months,0),purpose,status,errors,warnings,COALESCE(request_id,''),admin_fee,COALESCE(first_due_date,'') FROM loan_request_batch_rows WHERE batch_id=$1 ORDER BY excel_row`, batchID)
+	rows, err := tx.Query(`SELECT id,excel_row,member_no,full_name,loan_type,COALESCE(requested_amount,0),COALESCE(duration_months,0),purpose,status,errors,warnings,COALESCE(request_id,''),admin_fee,COALESCE(first_due_date,''),disbursement_date FROM loan_request_batch_rows WHERE batch_id=$1 ORDER BY excel_row`, batchID)
 	if err != nil {
 		return nil, err
 	}
@@ -1124,7 +1149,7 @@ func adminLoanBatchRowsTx(tx *sql.Tx, batchID string) ([]AdminLoanRequestBatchRo
 	for rows.Next() {
 		var row AdminLoanRequestBatchRow
 		var errorsText, warningsText string
-		if err := rows.Scan(&row.ID, &row.ExcelRow, &row.MemberNo, &row.FullName, &row.LoanType, &row.RequestedAmount, &row.DurationMonths, &row.Purpose, &row.Status, &errorsText, &warningsText, &row.RequestID, &row.AdminFee, &row.FirstDueDate); err != nil {
+		if err := rows.Scan(&row.ID, &row.ExcelRow, &row.MemberNo, &row.FullName, &row.LoanType, &row.RequestedAmount, &row.DurationMonths, &row.Purpose, &row.Status, &errorsText, &warningsText, &row.RequestID, &row.AdminFee, &row.FirstDueDate, &row.DisbursementDate); err != nil {
 			return nil, err
 		}
 		row.Errors = splitAdminLoanIssues(errorsText)
@@ -1159,7 +1184,7 @@ func (s *Server) adminLoanBatchByID(batchID string) (AdminLoanRequestBatch, erro
 		batch.ConfirmedAt = confirmedAt.String
 	}
 	batch.Rows, err = func() ([]AdminLoanRequestBatchRow, error) {
-		rows, queryErr := s.db.Query(`SELECT id,excel_row,member_no,full_name,loan_type,COALESCE(requested_amount,0),COALESCE(duration_months,0),purpose,status,errors,warnings,COALESCE(request_id,''),admin_fee,COALESCE(first_due_date,'') FROM loan_request_batch_rows WHERE batch_id=$1 ORDER BY excel_row`, batchID)
+		rows, queryErr := s.db.Query(`SELECT id,excel_row,member_no,full_name,loan_type,COALESCE(requested_amount,0),COALESCE(duration_months,0),purpose,status,errors,warnings,COALESCE(request_id,''),admin_fee,COALESCE(first_due_date,''),disbursement_date FROM loan_request_batch_rows WHERE batch_id=$1 ORDER BY excel_row`, batchID)
 		if queryErr != nil {
 			return nil, queryErr
 		}
@@ -1168,7 +1193,7 @@ func (s *Server) adminLoanBatchByID(batchID string) (AdminLoanRequestBatch, erro
 		for rows.Next() {
 			var row AdminLoanRequestBatchRow
 			var errorsText, warningsText string
-			if scanErr := rows.Scan(&row.ID, &row.ExcelRow, &row.MemberNo, &row.FullName, &row.LoanType, &row.RequestedAmount, &row.DurationMonths, &row.Purpose, &row.Status, &errorsText, &warningsText, &row.RequestID, &row.AdminFee, &row.FirstDueDate); scanErr != nil {
+			if scanErr := rows.Scan(&row.ID, &row.ExcelRow, &row.MemberNo, &row.FullName, &row.LoanType, &row.RequestedAmount, &row.DurationMonths, &row.Purpose, &row.Status, &errorsText, &warningsText, &row.RequestID, &row.AdminFee, &row.FirstDueDate, &row.DisbursementDate); scanErr != nil {
 				return nil, scanErr
 			}
 			row.Errors = splitAdminLoanIssues(errorsText)
@@ -1224,13 +1249,13 @@ func (s *Server) exportAdminLoanRequestBatch(c *gin.Context) {
 	workbook := excelize.NewFile()
 	sheet := workbook.GetSheetName(0)
 	_ = workbook.SetSheetName(sheet, "Hasil")
-	headers := []string{"Baris Excel", "NPP Koperasi", "Nama Anggota", "Jenis Pinjaman", "Jumlah Pengajuan", "Tenor (Bulan)", "Tujuan", "Status", "Kesalahan", "Peringatan", "ID Permintaan", translate(languageFromRequest(c), "manual_admin_fee_nominal"), translate(languageFromRequest(c), "first_due_date")}
+	headers := []string{"Baris Excel", "NPP Koperasi", "Nama Anggota", "Jenis Pinjaman", "Jumlah Pengajuan", "Tenor (Bulan)", "Tujuan", "Status", "Kesalahan", "Peringatan", "ID Permintaan", translate(languageFromRequest(c), "manual_admin_fee_nominal"), translate(languageFromRequest(c), "first_due_date"), translate(languageFromRequest(c), "loan_disbursement_date")}
 	for column, header := range headers {
 		cell, _ := excelize.CoordinatesToCellName(column+1, 1)
 		_ = workbook.SetCellValue("Hasil", cell, header)
 	}
 	for index, row := range batch.Rows {
-		values := []any{row.ExcelRow, row.MemberNo, row.FullName, adminLoanTypeCodes[row.LoanType], row.RequestedAmount, row.DurationMonths, row.Purpose, row.Status, strings.Join(row.Errors, "; "), strings.Join(row.Warnings, "; "), row.RequestID, "", row.FirstDueDate}
+		values := []any{row.ExcelRow, row.MemberNo, row.FullName, adminLoanTypeCodes[row.LoanType], row.RequestedAmount, row.DurationMonths, row.Purpose, row.Status, strings.Join(row.Errors, "; "), strings.Join(row.Warnings, "; "), row.RequestID, "", row.FirstDueDate, row.DisbursementDate}
 		if row.AdminFee != nil {
 			values[11] = *row.AdminFee
 		}
@@ -1240,7 +1265,7 @@ func (s *Server) exportAdminLoanRequestBatch(c *gin.Context) {
 		}
 	}
 	_ = workbook.SetColWidth("Hasil", "A", "A", 12)
-	_ = workbook.SetColWidth("Hasil", "B", "M", 24)
+	_ = workbook.SetColWidth("Hasil", "B", "N", 24)
 	var output bytes.Buffer
 	if err := workbook.Write(&output); err != nil {
 		respondError(c, http.StatusInternalServerError, "INTERNAL_SERVER_ERROR", "error_internal_server")

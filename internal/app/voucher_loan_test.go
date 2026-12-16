@@ -27,7 +27,8 @@ func voucherWorkbook(t *testing.T, fixture testFixture, token string, rows [][]a
 	version, _ := workbook.GetCellValue("Petunjuk", "B1")
 	header, _ := workbook.GetCellValue("Pengajuan Pinjaman", "F4")
 	firstDueHeader, _ := workbook.GetCellValue("Pengajuan Pinjaman", "G4")
-	if version != "3" || header != "Biaya Admin (Nominal)" || firstDueHeader != "Tanggal Jatuh Tempo Pertama" {
+	disbursementHeader, _ := workbook.GetCellValue("Pengajuan Pinjaman", "H4")
+	if version != "4" || disbursementHeader != "Tanggal Pencairan" || header != "Biaya Admin (Nominal)" || firstDueHeader != "Tanggal Jatuh Tempo Pertama" {
 		t.Fatalf("unexpected template: version=%q fee header=%q first due header=%q", version, header, firstDueHeader)
 	}
 	for index, row := range rows {
