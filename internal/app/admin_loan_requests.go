@@ -395,9 +395,8 @@ func (s *Server) validateAdminLoanRow(tx *sql.Tx, row *adminLoanRequestRow, lock
 	if requireBankDetails && (strings.TrimSpace(bankName) == "" || strings.TrimSpace(bankAccount) == "") {
 		row.Errors = append(row.Errors, "admin_issue_bank_details")
 	}
-	// Voucher imports are immediately approved and disbursed, so they may coexist
-	// with another in-flight loan request. Other admin loan requests remain guarded.
-	if row.LoanType != "voucher" {
+	// Only Excel rows are disbursed immediately. Individual Paylater requests still need approval.
+	if row.ExcelRow == 0 || !isAutoApprovedLoanImportType(row.LoanType) {
 		var pendingID string
 		if err := tx.QueryRow(`SELECT id FROM loan_requests WHERE member_id=$1 AND (status='pending' OR (status='approved' AND disbursement_date='')) LIMIT 1`, memberID).Scan(&pendingID); err == nil {
 			row.Errors = append(row.Errors, "admin_issue_pending")
