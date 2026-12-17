@@ -431,3 +431,35 @@ func TestAdminLoanBulkCommitRequiresAcknowledgementForWarnings(t *testing.T) {
 		t.Fatal("expected committed batch to record warning acknowledgement")
 	}
 }
+
+func TestAdminLoanPaylaterFeePreview(t *testing.T) {
+	fixture := newTestFixture(t)
+	manager := fixture.login(t, "admin@coop.test", "password")
+	super := establishSuperAdmin(t, fixture)
+	_, admin := provisionAdminOfficer(t, fixture, super, manager)
+	preview := adminLoanMultipartRequest(fixture, admin, voucherWorkbook(t, fixture, admin, [][]any{
+		{"TEST-001", "Pembelian Barang/Paylater", 358000, 1, "Purchase", 17900},
+		{"TEST-001", "Pembelian Barang/Paylater", 358000, 1, "Purchase", 0},
+	}))
+	var batch struct {
+		ID         string
+		ErrorCount int `json:"error_count"`
+	}
+	if err := json.Unmarshal(preview.Body.Bytes(), &batch); err != nil || batch.ErrorCount != 2 || batch.ID == "" {
+		t.Fatal(preview.Body.String())
+	}
+	for lang, msg := range map[string]string{
+		"en": "Leave column F blank for Paylater. The 5% admin fee is calculated automatically.",
+		"id": "Kosongkan kolom F untuk Paylater. Biaya admin 5% dihitung otomatis.",
+	} {
+		req := httptest.NewRequest(http.MethodGet, "/admin/loan-request-batches/"+batch.ID, nil)
+		req.Header.Set("Authorization", "Bearer "+admin)
+		req.Header.Set("Accept-Language", lang)
+		rec := httptest.NewRecorder()
+		fixture.server.ServeHTTP(rec, req)
+		body := rec.Body.String()
+		if rec.Code != http.StatusOK || strings.Count(body, msg) != 2 || !strings.Contains(body, "<td>17.900</td>") || !strings.Contains(body, "<td>0</td>") {
+			t.Errorf("%s status=%d messages=%d fee=%t zero=%t", lang, rec.Code, strings.Count(body, msg), strings.Contains(body, "17.900"), strings.Contains(body, "<td>0</td>"))
+		}
+	}
+}

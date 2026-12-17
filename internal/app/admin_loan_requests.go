@@ -1197,6 +1197,14 @@ func (s *Server) adminLoanBatchByID(batchID string) (AdminLoanRequestBatch, erro
 				return nil, scanErr
 			}
 			row.Errors = splitAdminLoanIssues(errorsText)
+			// Saved previews use the same manual fee error for every loan type.
+			if row.LoanType == "goods_purchase_paylater" {
+				for i, issue := range row.Errors {
+					if issue == "admin_issue_manual_admin_fee" {
+						row.Errors[i] = "admin_issue_paylater_fee"
+					}
+				}
+			}
 			row.Warnings = splitAdminLoanIssues(warningsText)
 			result = append(result, row)
 		}
