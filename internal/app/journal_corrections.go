@@ -76,6 +76,17 @@ func (s *Server) journalCorrectionData(c *gin.Context, data gin.H, role string) 
 		return err
 	}
 	data["CorrectionHistory"], data["PendingCorrections"], data["CorrectionRequests"] = history, pending, requests
+	data["CanDeleteGenerated"] = role == "super_admin"
+	if target := c.Query("delete_generated"); target != "" {
+		if role != "super_admin" || pending[target] {
+			return sql.ErrNoRows
+		}
+		plan, err := s.previewGeneratedDeletion(target)
+		if err != nil {
+			return err
+		}
+		data["DeletionPreview"] = plan
+	}
 	id := c.Query("edit")
 	if id == "" {
 		return nil
@@ -127,6 +138,11 @@ func (s *Server) journalMutation(c *gin.Context, run func(*sql.Tx, string) error
 		if err == nil {
 			err = tx.Commit()
 		}
+	}
+	var blocked deletionBlock
+	if errors.As(err, &blocked) {
+		respondError(c, 409, "BUSINESS_RULE_VIOLATION", translate(languageFromRequest(c), string(blocked)))
+		return
 	}
 	if errors.Is(err, sql.ErrNoRows) || errors.Is(err, errJournalAlreadyReversed) || isJournalConflict(err) {
 		respondError(c, 409, "BUSINESS_RULE_VIOLATION", translate(languageFromRequest(c), "journal_unavailable"))

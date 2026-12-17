@@ -140,6 +140,17 @@ func (s *Server) removeLoanByID(actor User, loanID, reason string) error {
 	}
 	defer func() { _ = tx.Rollback() }()
 
+	if err := s.removeLoanSourceTx(tx, actor, loanID, reason, ""); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// A nonempty deletedJournal identifies a hard deletion in this same transaction.
+func (s *Server) removeLoanSourceTx(tx *sql.Tx, actor User, loanID, reason, deletedJournal string) error {
+	if !isSuperAdmin(actor) || !validRepaymentCorrectionReason(reason) {
+		return errJournalUnavailable
+	}
 	loan, err := loanForRemovalUpdateTx(tx, s.db, loanID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return errLoanRemovalNotFound
@@ -203,26 +214,31 @@ func (s *Server) removeLoanByID(actor User, loanID, reason string) error {
 			return err
 		}
 		auditID := newID()
-		if err := s.syncRepaymentJournalTx(tx, auditID, actor.ID, reason, repayment, loan.LoanType, true); err != nil {
-			return err
-		}
-		history := loanRemovalJournalHistory{TransactionType: "repayment", SourceJournalID: journalID, Action: "no_journal"}
-		if journalID != "" {
-			switch journalStatus {
-			case "pending_mapping":
-				history.Action = "removed_pending"
-				if err := recordFinancialTransactionAuditTx(tx, repayment.ID, "repayment", actor.ID, "unposted_journal_removed", journalID, "", ""); err != nil {
-					return err
-				}
-			case "posted":
-				history.Action = "reversed"
-				err = tx.QueryRow(`SELECT id FROM financial_journal_entries WHERE reversal_of=$1 ORDER BY created_at DESC,id DESC LIMIT 1`, journalID).Scan(&history.ReversalJournalID)
-				if err != nil {
-					return err
-				}
-			default:
-				return errLoanRemovalJournal
+		history := loanRemovalJournalHistory{TransactionType: "repayment", SourceJournalID: journalID, Action: "deleted"}
+		if deletedJournal == "" {
+			if err := s.syncRepaymentJournalTx(tx, auditID, actor.ID, reason, repayment, loan.LoanType, true); err != nil {
+				return err
 			}
+			history = loanRemovalJournalHistory{TransactionType: "repayment", SourceJournalID: journalID, Action: "no_journal"}
+			if journalID != "" {
+				switch journalStatus {
+				case "pending_mapping":
+					history.Action = "removed_pending"
+					if err := recordFinancialTransactionAuditTx(tx, repayment.ID, "repayment", actor.ID, "unposted_journal_removed", journalID, "", ""); err != nil {
+						return err
+					}
+				case "posted":
+					history.Action = "reversed"
+					err = tx.QueryRow(`SELECT id FROM financial_journal_entries WHERE reversal_of=$1 ORDER BY created_at DESC,id DESC LIMIT 1`, journalID).Scan(&history.ReversalJournalID)
+					if err != nil {
+						return err
+					}
+				default:
+					return errLoanRemovalJournal
+				}
+			}
+		} else if journalID == "" {
+			return errLoanRemovalJournal
 		}
 		journalHistory = append(journalHistory, history)
 		if _, err := tx.Exec(`DELETE FROM loan_repayments WHERE id=$1 AND loan_id=$2`, repayment.ID, loan.ID); err != nil {
@@ -232,7 +248,10 @@ func (s *Server) removeLoanByID(actor User, loanID, reason string) error {
 			return err
 		}
 	}
-	loanJournalHistory, err := s.removeLoanDisbursementJournalTx(tx, loan, actor.ID, reason)
+	loanJournalHistory := loanRemovalJournalHistory{TransactionType: "loan", SourceJournalID: deletedJournal, Action: "deleted"}
+	if deletedJournal == "" {
+		loanJournalHistory, err = s.removeLoanDisbursementJournalTx(tx, loan, actor.ID, reason)
+	}
 	if err != nil {
 		return err
 	}
@@ -259,7 +278,7 @@ func (s *Server) removeLoanByID(actor User, loanID, reason string) error {
 	if err := recordFinancialTransactionAuditTx(tx, loan.ID, "loan", actor.ID, "removal_reason", "", reason, ""); err != nil {
 		return err
 	}
-	return tx.Commit()
+	return nil
 }
 
 func loanForRemovalUpdateTx(tx *sql.Tx, db *sql.DB, loanID string) (Loan, error) {

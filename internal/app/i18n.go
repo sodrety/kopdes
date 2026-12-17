@@ -15,6 +15,25 @@ const (
 
 var translations = map[string]map[string]string{
 	defaultLanguage: {
+		"journal_delete_audit": "Deleted from the general journal after confirmation.",
+
+		"loan_removal_journal_action_deleted": "Posted journal deleted",
+
+		"journal_delete_changed":       "Related records changed or another correction is pending. Refresh and review again.",
+		"journal_delete_blocked":       "This entry cannot be deleted independently. Review its source transaction.",
+		"journal_delete_overdraw":      "Removing this deposit would leave insufficient savings for withdrawals.",
+		"journal_delete_confirm":       "Delete permanently",
+		"journal_delete_super":         "Only Super Admin can delete generated journals.",
+		"journal_delete_warning":       "Deleting this journal immediately changes the following records. No reversal will be posted. An audit snapshot is retained.",
+		"journal_delete_entry":         "Delete this journal and its debit and credit lines.",
+		"journal_delete_loan":          "Cancel the loan and clear its outstanding balance. Keep the loan and application history.",
+		"journal_delete_installments":  "Installments to delete",
+		"journal_delete_events":        "Payment history events to delete",
+		"journal_delete_payments":      "Repayments and matching journals to delete",
+		"journal_delete_payment":       "Delete the repayment and recalculate the remaining balance, installment allocations and loan status.",
+		"journal_delete_saving":        "Delete the savings deposit and reduce the member’s savings balance.",
+		"journal_delete_cash":          "Delete the linked cash transaction and approved draft.",
+
 		"journal_type": "Journal type",
 		"journal_type_all": "All journals",
 		"journal_type_manual": "Manual journals",
@@ -1187,6 +1206,25 @@ var translations = map[string]map[string]string{
 		"error.Only pending withdrawal requests can be rejected":                           "Only pending withdrawal requests can be rejected",
 	},
 	bahasaLanguage: {
+		"journal_delete_audit": "Dihapus dari jurnal umum setelah konfirmasi.",
+
+		"loan_removal_journal_action_deleted": "Jurnal yang dibukukan telah dihapus",
+
+		"journal_delete_changed":       "Data terkait berubah atau ada koreksi yang tertunda. Muat ulang dan periksa kembali.",
+		"journal_delete_blocked":       "Entri ini tidak dapat dihapus secara terpisah. Periksa transaksi asalnya.",
+		"journal_delete_overdraw":      "Penghapusan setoran ini akan membuat saldo simpanan tidak cukup untuk penarikan.",
+		"journal_delete_confirm":       "Hapus permanen",
+		"journal_delete_super":         "Hanya Super Admin yang dapat menghapus jurnal otomatis.",
+		"journal_delete_warning":       "Penghapusan jurnal ini langsung mengubah data berikut secara permanen tanpa jurnal pembalik. Salinan data tetap disimpan untuk audit.",
+		"journal_delete_entry":         "Hapus jurnal ini beserta baris debit dan kreditnya.",
+		"journal_delete_loan":          "Batalkan pinjaman dan nolkan sisa kewajiban. Riwayat pinjaman dan pengajuan tetap disimpan.",
+		"journal_delete_installments":  "Jadwal angsuran yang dihapus",
+		"journal_delete_events":        "Riwayat pembayaran yang dihapus",
+		"journal_delete_payments":      "Pembayaran angsuran beserta jurnal yang dihapus",
+		"journal_delete_payment":       "Hapus pembayaran angsuran dan hitung ulang sisa kewajiban, alokasi angsuran, serta status pinjaman.",
+		"journal_delete_saving":        "Hapus setoran simpanan dan kurangi saldo simpanan anggota.",
+		"journal_delete_cash":          "Hapus transaksi kas terkait beserta draf yang telah disetujui.",
+
 		"journal_type": "Jenis Jurnal",
 		"journal_type_all": "Semua Jurnal",
 		"journal_type_manual": "Jurnal Manual",

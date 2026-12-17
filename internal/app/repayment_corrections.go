@@ -338,6 +338,17 @@ func (s *Server) removeRepaymentByID(actor User, repaymentID, reason string) err
 	}
 	defer func() { _ = tx.Rollback() }()
 
+	if err := s.removeRepaymentSourceTx(tx, actor, repaymentID, reason, ""); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// A nonempty deletedJournal identifies a hard deletion in this same transaction.
+func (s *Server) removeRepaymentSourceTx(tx *sql.Tx, actor User, repaymentID, reason, deletedJournal string) error {
+	if !isSuperAdmin(actor) || !validRepaymentCorrectionReason(reason) {
+		return errJournalUnavailable
+	}
 	before, loan, err := repaymentAndLoanForUpdate(tx, s.db, repaymentID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return errRepaymentNotFound
@@ -350,8 +361,10 @@ func (s *Server) removeRepaymentByID(actor User, repaymentID, reason string) err
 	}
 
 	auditID := newID()
-	if err := s.syncRepaymentJournalTx(tx, auditID, actor.ID, reason, before, loan.LoanType, true); err != nil {
-		return err
+	if deletedJournal == "" {
+		if err := s.syncRepaymentJournalTx(tx, auditID, actor.ID, reason, before, loan.LoanType, true); err != nil {
+			return err
+		}
 	}
 	if _, err := tx.Exec(`DELETE FROM loan_repayments WHERE id=$1`, repaymentID); err != nil {
 		return err
@@ -362,7 +375,7 @@ func (s *Server) removeRepaymentByID(actor User, repaymentID, reason string) err
 	if err := insertRepaymentCorrectionAudit(tx, auditID, repaymentID, before, nil, "removed", reason, actor.ID); err != nil {
 		return err
 	}
-	return tx.Commit()
+	return nil
 }
 
 func repaymentAndLoanForUpdate(tx *sql.Tx, db *sql.DB, repaymentID string) (LoanRepayment, repaymentLoanState, error) {
