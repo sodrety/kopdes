@@ -289,6 +289,13 @@ func (s *Server) correctRepaymentByID(actor User, repaymentID string, req repaym
 	}
 	defer func() { _ = tx.Rollback() }()
 
+	if err := s.correctRepaymentTx(tx, actor, repaymentID, req); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func (s *Server) correctRepaymentTx(tx *sql.Tx, actor User, repaymentID string, req repaymentCorrectionInput) error {
 	before, loan, err := repaymentAndLoanForUpdate(tx, s.db, repaymentID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return errRepaymentNotFound
@@ -321,7 +328,7 @@ func (s *Server) correctRepaymentByID(actor User, repaymentID string, req repaym
 	if err := insertRepaymentCorrectionAudit(tx, auditID, repaymentID, before, &after, "edited", req.Reason, actor.ID); err != nil {
 		return err
 	}
-	return tx.Commit()
+	return nil
 }
 
 func (s *Server) removeRepaymentByID(actor User, repaymentID, reason string) error {

@@ -77,6 +77,21 @@ func (s *Server) journalCorrectionData(c *gin.Context, data gin.H, role string) 
 	}
 	data["CorrectionHistory"], data["PendingCorrections"], data["CorrectionRequests"] = history, pending, requests
 	data["CanDeleteGenerated"] = role == "super_admin"
+	if target := c.Query("edit_generated"); target != "" {
+		if role != "super_admin" || pending[target] || c.Query("delete_generated") != "" {
+			return sql.ErrNoRows
+		}
+		tx, err := s.db.Begin()
+		if err != nil {
+			return err
+		}
+		edit, err := s.generatedEditTx(tx, target)
+		_ = tx.Rollback()
+		if err != nil {
+			return err
+		}
+		data["GeneratedEdit"] = edit
+	}
 	if target := c.Query("delete_generated"); target != "" {
 		if role != "super_admin" || pending[target] {
 			return sql.ErrNoRows

@@ -2017,7 +2017,7 @@ h2 {
 .panel > .table-scroll {
   margin: 0;
 }
-.journal-warning {
+.journal-warning, #generated-edit {
   width: min(540px, 92vw);
   max-height: 88vh;
   border: 0;
@@ -2027,8 +2027,9 @@ h2 {
   color: var(--heading);
   overflow-wrap: anywhere;
 }
-.journal-warning::backdrop { background: rgb(15 23 42 / 55%); }
-.journal-warning form { display: grid; gap: 16px; margin-top: 12px; }
+#generated-edit { border-top-color: var(--primary); }
+.journal-warning::backdrop, #generated-edit::backdrop { background: rgb(15 23 42 / 55%); }
+.journal-warning form, #generated-edit form { display: grid; gap: 16px; margin-top: 12px; }
 .journal-warning input[type=checkbox] { width: auto; min-height: auto; }
 .journal-warning button[type=submit] { background: #b42318; }
 #journal-entry-form > summary {

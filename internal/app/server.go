@@ -136,6 +136,7 @@ func NewServer(cfg Config, db *sql.DB) http.Handler {
 	admin.POST("/journals/drafts/:id", server.requirePermission(PermissionJournalsCorrect), server.changeJournalDraft)
 	admin.POST("/journals/drafts/:id/cancel", server.requirePermission(PermissionJournalsCorrect), server.changeJournalDraft)
 	admin.POST("/journals/:id/edit", server.requirePermission(PermissionJournalsCorrect), server.requestJournalCorrection)
+	admin.POST("/journals/:id/edit-generated", server.requirePermission(PermissionJournalsCorrect), server.editGeneratedJournal)
 	admin.POST("/journals/:id/delete-generated", server.requirePermission(PermissionJournalsCorrect), server.requestGeneratedDeletion)
 	admin.POST("/journals/:id/delete", server.requirePermission(PermissionJournalsCorrect), server.requestJournalCorrection)
 	admin.POST("/journals/corrections/:id/approve", server.requirePermission(PermissionJournalsApprove), server.decideJournalCorrection)

@@ -15,6 +15,12 @@ const (
 
 var translations = map[string]map[string]string{
 	defaultLanguage: {
+		"generated_edit_super":        "Only Super Admin can edit generated journals.",
+		"generated_edit_invalid":      "Check the amount, date, description and reason. Make at least one change.",
+		"generated_edit_financial":    "Saving updates the source transaction and journal immediately. The debit and credit accounts stay the same.",
+		"generated_edit_locked":       "Only the journal description can be changed here. The source transaction and balances stay the same.",
+		"generated_edit_overdraw":     "The corrected deposit would leave insufficient savings for withdrawals.",
+
 		"journal_delete_audit": "Deleted from the general journal after confirmation.",
 
 		"loan_removal_journal_action_deleted": "Posted journal deleted",
@@ -1207,6 +1213,12 @@ var translations = map[string]map[string]string{
 		"error.Only pending withdrawal requests can be rejected":                           "Only pending withdrawal requests can be rejected",
 	},
 	bahasaLanguage: {
+		"generated_edit_super":        "Hanya Super Admin yang dapat mengubah jurnal otomatis.",
+		"generated_edit_invalid":      "Periksa jumlah, tanggal, keterangan, dan alasan. Ubah setidaknya satu kolom.",
+		"generated_edit_financial":    "Perubahan langsung diterapkan pada transaksi asal dan jurnal. Akun debit dan kredit tetap sama.",
+		"generated_edit_locked":       "Hanya keterangan jurnal yang dapat diubah di sini. Transaksi asal dan saldo tetap sama.",
+		"generated_edit_overdraw":     "Jumlah setoran baru tidak mencukupi untuk penarikan yang sudah diajukan.",
+
 		"journal_delete_audit": "Dihapus dari jurnal umum setelah konfirmasi.",
 
 		"loan_removal_journal_action_deleted": "Jurnal yang dibukukan telah dihapus",

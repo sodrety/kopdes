@@ -295,8 +295,15 @@ func (s *Server) correctSavingByID(actor User, savingID string, req savingCorrec
 	}
 	defer func() { _ = tx.Rollback() }()
 
+	if err := s.correctSavingTx(tx, actor, savingID, req, language); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func (s *Server) correctSavingTx(tx *sql.Tx, actor User, savingID string, req savingCorrectionInput, language string) error {
 	var before SavingRecord
-	err = tx.QueryRow(`SELECT id,member_id,type,category,source,COALESCE(coa_code,''),amount,record_date,reference_no,note,recorded_by,CAST(created_at AS TEXT)
+	err := tx.QueryRow(`SELECT id,member_id,type,category,source,COALESCE(coa_code,''),amount,record_date,reference_no,note,recorded_by,CAST(created_at AS TEXT)
 		FROM saving_records WHERE id=$1`+rowLockClause(s.db), savingID).
 		Scan(&before.ID, &before.MemberID, &before.Type, &before.Category, &before.Source, &before.COACode, &before.Amount, &before.RecordDate, &before.ReferenceNo, &before.Note, &before.RecordedBy, &before.CreatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -347,7 +354,7 @@ func (s *Server) correctSavingByID(actor User, savingID string, req savingCorrec
 			return err
 		}
 	}
-	return tx.Commit()
+	return nil
 }
 
 func (s *Server) syncSavingCorrectionJournalTx(tx *sql.Tx, actorID, reason string, saving SavingRecord, language string) error {

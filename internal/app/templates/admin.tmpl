@@ -779,6 +779,28 @@
         {{template "form-error" (dict "ID" "general-journal-error")}}
       </details>
       {{end}}
+      {{with .GeneratedEdit}}
+      <dialog id="generated-edit" aria-labelledby="generated-edit-heading">
+        <h2 id="generated-edit-heading">{{t $.Lang "journal_edit"}} · {{.Reference}}</h2>
+        <p>{{.Date}} · Rp {{nominal .Amount}}</p>
+        <p>{{if .Financial}}{{t $.Lang "generated_edit_financial"}}{{else}}{{t $.Lang "generated_edit_locked"}}{{end}}</p>
+        <form method="post" action="/api/admin/journals/{{.ID}}/edit-generated" hx-post="/api/admin/journals/{{.ID}}/edit-generated" hx-target="#generated-edit-error">
+          <input type="hidden" name="digest" value="{{.Digest}}">
+          <label>{{t $.Lang "description"}} <input name="description" value="{{.Description}}" maxlength="500" required></label>
+          {{if .Financial}}
+          <label>{{t $.Lang "amount"}} <input name="amount" value="{{.Amount}}" inputmode="numeric" data-rupiah-input data-rupiah-group="{{if eq $.Lang "id"}}.{{else}},{{end}}" required></label>
+          <label>{{t $.Lang "date"}} <input name="record_date" type="date" value="{{.Date}}" required></label>
+          <label>{{t $.Lang "reference_number"}} <input name="reference_no" maxlength="100" value="{{.Reference}}"></label>
+          <label>{{t $.Lang "note"}} <input name="note" maxlength="500" value="{{.Note}}"></label>
+          {{end}}
+          <label>{{t $.Lang "correction_reason"}} <input name="reason" maxlength="500" required></label>
+          <button type="submit">{{t $.Lang "save"}}</button>
+        </form>
+        {{template "form-error" (dict "ID" "generated-edit-error")}}
+        <form method="dialog"><button class="button-secondary">{{t $.Lang "cancel"}}</button></form>
+      </dialog>
+      <script>document.getElementById('generated-edit').showModal();</script>
+      {{end}}
       {{with .DeletionPreview}}
       <dialog class="journal-warning" id="journal-delete-preview" aria-labelledby="journal-delete-heading">
         <h2 id="journal-delete-heading">{{t $.Lang "journal_delete"}}</h2>
@@ -882,6 +904,7 @@
               {{end}}
               {{if index $.PendingCorrections .ID}}{{t $.Lang "pending_approval"}}
               {{else if and (not .GeneralJournal) .CanReverse $.CanDeleteGenerated}}
+                <a class="button-link button-link-secondary" href="/admin/journals?view=journal&amp;edit_generated={{.ID}}">{{t $.Lang "journal_edit"}}</a>
                 <a class="button-link button-link-secondary" href="/admin/journals?view=journal&amp;date_from={{$.DateFrom}}&amp;date_to={{$.DateTo}}&amp;member_id={{$.SelectedMemberID}}&amp;journal_type={{$.JournalType}}&amp;delete_generated={{.ID}}">{{t $.Lang "journal_delete"}}</a>
               {{else if and .GeneralJournal .CanReverse $.CanCorrect}}
                 <a class="button-link button-link-secondary" href="/admin/journals?edit={{.ID}}">{{t $.Lang "journal_edit"}}</a>

@@ -1,6 +1,7 @@
 package app_test
 
 import (
+	"net/http/httptest"
 	"regexp"
 	"strings"
 	"testing"
@@ -88,6 +89,38 @@ func exerciseGeneratedDeletion(t *testing.T, f testFixture) {
 	token := f.login(t, "gen@coop.test", "member-password")
 	loan := f.approveLoanRequest(t, manager, f.createLoanRequest(t, token, 900000, 9), 900000, 9)
 	loanEntry := journal(loan.ID)
+	for _, viewer := range []struct {
+		token   string
+		canEdit bool
+	}{{super, true}, {chair, false}} {
+		r := httptest.NewRequest("GET", "/admin/journals?journal_type=automatic", nil)
+		r.AddCookie(f.setLanguage(t, "id", "/admin/journals"))
+		r.Header.Set("Authorization", "Bearer "+viewer.token)
+		w := httptest.NewRecorder()
+		f.server.ServeHTTP(w, r)
+		if w.Code != 200 || !strings.Contains(w.Body.String(), loanEntry+"/print") || strings.Contains(w.Body.String(), `edit_generated=`+loanEntry+`">Ubah jurnal</a>`) != viewer.canEdit {
+			t.Fatalf("generated loan edit link visibility incorrect for canEdit=%v, HTTP %d", viewer.canEdit, w.Code)
+		}
+	}
+	edit := func(id, fields string, want int) {
+		t.Helper()
+		w := adminLoanJSONRequest(f, "GET", "/admin/journals?edit_generated="+id, super, "")
+		match := regexp.MustCompile(`name="digest" value="([0-9a-f]+)"`).FindStringSubmatch(w.Body.String())
+		if w.Code != 200 || len(match) != 2 || !strings.Contains(w.Body.String(), id+"/edit-generated") {
+			t.Fatalf("missing edit form %d", w.Code)
+		}
+		body := `{"digest":"` + match[1] + `","description":"Updated entry","reason":"Fix posting"` + fields + `}`
+		post(chair, id+"/edit-generated", body, 403)
+		post(super, id+"/edit-generated", body, want)
+		if want == 200 {
+			post(super, id+"/edit-generated", body, 409)
+		}
+	}
+	edit(loanEntry, `,"amount":1`, 400)
+	edit(loanEntry, "", 200)
+	if get("SELECT description FROM financial_journal_entries WHERE id=$1", loanEntry) != "Updated entry" {
+		t.Fatal("description missing")
+	}
 	stale := request(loanEntry)
 	payment := f.recordRepayment(t, manager, loan.ID, 100000)
 	post(super, loanEntry+"/delete-generated", stale, 409)
@@ -121,5 +154,17 @@ func exerciseGeneratedDeletion(t *testing.T, f testFixture) {
 	removed(payEntry)
 	if get("SELECT status FROM loans WHERE id=$1", loan.ID) != "cancelled" || get("SELECT COUNT(*) FROM loan_repayments WHERE loan_id=$1", loan.ID) != "0" || get("SELECT COUNT(*) FROM loan_installments WHERE loan_id=$1", loan.ID) != "0" {
 		t.Fatal("loan cleanup failed")
+	}
+
+	dep := f.recordSavingInCategoryAtDate(t, manager, member.ID, "sukarela", 100000, "2026-05-01", "EDIT-DEP", "Test")
+	edit(journal(dep), `,"amount":75000,"record_date":"2026-06-01","reference_no":"FIXED","note":"Edited"`, 200)
+	if get("SELECT amount FROM saving_records WHERE id=$1", dep) != "75000" || get("SELECT SUM(CASE WHEN l.side='debit' THEN l.amount ELSE -l.amount END) FROM financial_journal_entries e JOIN financial_journal_lines l ON e.id=l.journal_id WHERE e.transaction_id=$1 AND e.transaction_date='2026-05-01' AND l.component='cash_bank'", dep) != "0" {
+		t.Fatal("deposit correction period mismatch")
+	}
+	next := f.approveLoanRequest(t, manager, f.createLoanRequest(t, token, 900000, 9), 900000, 9)
+	pay := f.recordRepayment(t, manager, next.ID, 100000)
+	edit(journal(pay.ID), `,"amount":85000,"record_date":"2026-06-16","reference_no":"PAY-EDIT"`, 200)
+	if get("SELECT total_obligation-remaining_balance FROM loans WHERE id=$1", next.ID) != "85000" || get("SELECT SUM(paid_amount) FROM loan_installments WHERE loan_id=$1", next.ID) != "85000" {
+		t.Fatal("repayment schedule not updated")
 	}
 }
